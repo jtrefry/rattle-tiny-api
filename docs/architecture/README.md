@@ -28,7 +28,7 @@ flowchart TB
     class client,cloudRun,app,axum,http,json,postgres,db box
 ```
 
-`rattle-postgres` lands when the database goals start. The first code slice uses `rattle-http` and `rattle-axum`.
+The app uses `rattle-http`, `rattle-json`, `rattle-axum`, and `rattle-postgres`. Notes use the file store unless `PGHOST` is set.
 
 ## Libraries
 

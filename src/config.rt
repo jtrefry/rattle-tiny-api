@@ -18,6 +18,14 @@ pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 pub const DEFAULT_GREETING: &str = "hello";
 /// Default directory for the file store.
 pub const DEFAULT_DATA_DIR: &str = "data";
+/// Default PostgreSQL port when `PGPORT` is unset.
+pub const DEFAULT_PG_PORT: u16 = 5432;
+/// Default PostgreSQL role when `PGUSER` is unset.
+pub const DEFAULT_PG_USER: &str = "tiny";
+/// Default PostgreSQL password when `PGPASSWORD` is unset.
+pub const DEFAULT_PG_PASSWORD: &str = "tiny";
+/// Default PostgreSQL database when `PGDATABASE` is unset.
+pub const DEFAULT_PG_DATABASE: &str = "tiny";
 
 /// Runtime settings for listen, limits, timeouts, and handlers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +44,16 @@ pub struct Config {
     pub data_dir: String,
     /// Bearer keys for protected routes. Empty means those routes reject every request.
     pub api_keys: Vec<String>,
+    /// PostgreSQL host. Set `PGHOST` to use the database store.
+    pub pg_host: Option<String>,
+    /// PostgreSQL port.
+    pub pg_port: u16,
+    /// PostgreSQL role.
+    pub pg_user: String,
+    /// PostgreSQL password.
+    pub pg_password: String,
+    /// PostgreSQL database name.
+    pub pg_database: String,
 }
 
 impl Config {
@@ -49,13 +67,19 @@ impl Config {
             greeting: DEFAULT_GREETING.to_string(),
             data_dir: DEFAULT_DATA_DIR.to_string(),
             api_keys: Vec::new(),
+            pg_host: None,
+            pg_port: DEFAULT_PG_PORT,
+            pg_user: DEFAULT_PG_USER.to_string(),
+            pg_password: DEFAULT_PG_PASSWORD.to_string(),
+            pg_database: DEFAULT_PG_DATABASE.to_string(),
         }
     }
 
     /// Load config from `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
-    /// `REQUEST_TIMEOUT_MS`, `GREETING`, `DATA_DIR`, and `API_KEYS`.
+    /// `REQUEST_TIMEOUT_MS`, `GREETING`, `DATA_DIR`, `API_KEYS`, `PGHOST`,
+    /// `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`.
     pub fn from_env() -> Result<Config, std::io::Error> {
-        from_values(
+        let mut config = from_values(
             env::var("PORT").ok(),
             env::var("MAX_HEADER_BYTES").ok(),
             env::var("MAX_BODY_BYTES").ok(),
@@ -63,7 +87,16 @@ impl Config {
             env::var("GREETING").ok(),
             env::var("DATA_DIR").ok(),
             env::var("API_KEYS").ok(),
-        )
+        )?;
+        apply_pg(
+            &mut config,
+            env::var("PGHOST").ok(),
+            env::var("PGPORT").ok(),
+            env::var("PGUSER").ok(),
+            env::var("PGPASSWORD").ok(),
+            env::var("PGDATABASE").ok(),
+        )?;
+        Ok(config)
     }
 }
 
@@ -106,6 +139,33 @@ pub fn from_values(
         config.api_keys = split_keys(&value);
     }
     Ok(config)
+}
+
+/// Apply PostgreSQL env values. `PGHOST` selects the database store.
+pub fn apply_pg(
+    config: &mut Config,
+    host: Option<String>,
+    port: Option<String>,
+    user: Option<String>,
+    password: Option<String>,
+    database: Option<String>,
+) -> Result<(), std::io::Error> {
+    if let Some(value) = nonempty(host) {
+        config.pg_host = Some(value);
+    }
+    if let Some(value) = nonempty(port) {
+        config.pg_port = parse_u16("PGPORT", &value)?;
+    }
+    if let Some(value) = nonempty(user) {
+        config.pg_user = value;
+    }
+    if let Some(value) = nonempty(password) {
+        config.pg_password = value;
+    }
+    if let Some(value) = nonempty(database) {
+        config.pg_database = value;
+    }
+    Ok(())
 }
 
 fn split_keys(value: &str) -> Vec<String> {
@@ -156,6 +216,10 @@ mod tests {
         assert_eq!(config.greeting, "hello");
         assert_eq!(config.data_dir, "data");
         assert!(config.api_keys.is_empty());
+        assert_eq!(config.pg_host, None);
+        assert_eq!(config.pg_port, 5432);
+        assert_eq!(config.pg_user, "tiny");
+        assert_eq!(config.pg_database, "tiny");
     }
 
     #[test]
@@ -184,5 +248,24 @@ mod tests {
         let error =
             from_values(Some("nope".to_string()), None, None, None, None, None, None).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn apply_pg_selects_the_database_store() {
+        let mut config = Config::new();
+        apply_pg(
+            &mut config,
+            Some("127.0.0.1".to_string()),
+            Some("5433".to_string()),
+            Some("notes".to_string()),
+            Some("secret".to_string()),
+            Some("notes".to_string()),
+        )
+        .unwrap();
+        assert_eq!(config.pg_host.as_deref(), Some("127.0.0.1"));
+        assert_eq!(config.pg_port, 5433);
+        assert_eq!(config.pg_user, "notes");
+        assert_eq!(config.pg_password, "secret");
+        assert_eq!(config.pg_database, "notes");
     }
 }
