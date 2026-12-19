@@ -2,7 +2,43 @@
 
 A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum is the guide for the shape: routes, handlers, extractors, and a `serve` entry point.
 
-This repository starts with the project goals. The code lands one pull request at a time.
+## Progress
+
+0/11 goals complete (0%)
+
+- [ ] 1. Serve HTTP with a health route
+- [ ] 2. Router, handlers, extractors, responses, state
+- [ ] 3. Config, structured errors, size limits, timeouts
+- [ ] 4. Request log and request ID
+- [ ] 5. File system and a file-backed store
+- [ ] 6. OpenAPI specification
+- [ ] 7. Bearer API keys on protected routes
+- [ ] 8. Database
+- [ ] 9. Call other APIs over HTTP
+- [ ] 10. Graceful shutdown and readiness
+- [ ] 11. Host on Cloud Run with HTTPS
+
+## System
+
+```mermaid
+flowchart TB
+    client[Client]
+    cloudRun[Cloud Run]
+    app[rattle-tiny-api]
+    axum[rattle-axum]
+    http[rattle-http]
+    json[rattle-json]
+    postgres[rattle-postgres]
+    client --> cloudRun --> app
+    app --> axum
+    app --> json
+    app --> postgres
+    axum --> http
+    classDef box fill:none,stroke:#64748b,stroke-width:1.5px
+    class client,cloudRun,app,axum,http,json,postgres box
+```
+
+The app speaks HTTP. Cloud Run terminates HTTPS. `rattle-postgres` lands with the database goal.
 
 ## Security warning
 
@@ -43,6 +79,31 @@ Implement in this order:
 ## Approach
 
 Each change should leave a working server. On Cloud Run, clients use HTTPS. Cloud Run terminates TLS, forwards HTTP to the container, and sends the container’s HTTP reply back as HTTPS. The app itself reads and writes HTTP, including calls to other APIs. The first store is a file. A database client comes later.
+
+## Local clones
+
+Develop on x86-64 Linux. Sibling clones under one parent folder are the local Bazel layout:
+
+```
+git clone https://github.com/anthropics/rattle.git
+git clone https://github.com/jtrefry/rattle-tiny-api.git
+git clone https://github.com/jtrefry/rattle-http.git
+git clone https://github.com/jtrefry/rattle-axum.git
+git clone https://github.com/jtrefry/rattle-json.git
+git clone https://github.com/jtrefry/rattle-postgres.git
+```
+
+On the VM those folders live under `/home/j`. Create each library repo when its first goal needs it.
+
+## Publishing
+
+Rattle has no official crate registry. Publish a library by tagging a GitHub release, such as `v0.1.0`. Consumers depend on that git revision with Bazel. Local builds use sibling clones.
+
+## Docs
+
+- [docs/architecture/](docs/architecture/README.md): system diagrams and coding patterns
+- [docs/plans/libraries.md](docs/plans/libraries.md): library inventory and build order
+- [AGENTS.md](AGENTS.md): notes for AI agents
 
 ## License
 
