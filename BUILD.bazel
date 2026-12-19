@@ -1,0 +1,27 @@
+# Copyright 2026 James Trefry
+# SPDX-License-Identifier: MIT
+
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+rattle_binary(
+    name = "tiny_api",
+    deps = [
+        "@rattle//library/std",
+        "@rattle_axum//:axum",
+    ],
+)
+
+rattle_test(
+    name = "tiny_api_test",
+    size = "small",
+    crate = ":tiny_api",
+)
+
+rattle_binary(
+    name = "tiny_api_unproved",
+    proved = False,
+    deps = [
+        "@rattle//library/std",
+        "@rattle_axum//:axum",
+    ],
+)

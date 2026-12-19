@@ -4,9 +4,9 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-0/11 goals complete (0%)
+1/11 goals complete (9%)
 
-- [ ] 1. Serve HTTP with a health route
+- [x] 1. Serve HTTP with a health route
 - [ ] 2. Router, handlers, extractors, responses, state
 - [ ] 3. Config, structured errors, size limits, timeouts
 - [ ] 4. Request log and request ID
@@ -80,6 +80,27 @@ Implement in this order:
 
 Each change should leave a working server. On Cloud Run, clients use HTTPS. Cloud Run terminates TLS, forwards HTTP to the container, and sends the container’s HTTP reply back as HTTPS. The app itself reads and writes HTTP, including calls to other APIs. The first store is a file. A database client comes later.
 
+## Run
+
+```
+bazel test //:tiny_api_test
+bazel build //:tiny_api
+./bazel-bin/tiny_api
+```
+
+The server listens on `0.0.0.0` and `PORT`, default `8080`. Health is `GET /health` and returns `200` with body `ok`.
+
+```
+curl -sS http://127.0.0.1:8080/health
+./scripts/smoke.sh bazel-bin/tiny_api
+```
+
+A faster unproved build:
+
+```
+bazel build //:tiny_api_unproved
+```
+
 ## Local clones
 
 Develop on x86-64 Linux. Sibling clones under one parent folder are the local Bazel layout:
@@ -95,9 +116,17 @@ git clone https://github.com/jtrefry/rattle-postgres.git
 
 On the VM those folders live under `/home/j`. Create each library repo when its first goal needs it.
 
+Build the Rattle compiler in the `rattle` clone before the first app build. See the [Rattle README](https://github.com/anthropics/rattle).
+
 ## Publishing
 
 Rattle has no official crate registry. Publish a library by tagging a GitHub release, such as `v0.1.0`. Consumers depend on that git revision with Bazel. Local builds use sibling clones.
+
+## CI
+
+GitHub Actions runs `bazel test //:tiny_api_test` and `scripts/smoke.sh` on `ubuntu-24.04`.
+
+The job checks out Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, installs the prebuilt compiler from the [`rattle-3237c14`](https://github.com/jtrefry/rattle-tiny-api/releases/tag/rattle-3237c14) release, and checks SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Sibling library clones come from GitHub. If a hosted runner runs out of memory or disk, move the job to a self-hosted runner on the build VM.
 
 ## Docs
 
