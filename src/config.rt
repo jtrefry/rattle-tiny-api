@@ -54,6 +54,8 @@ pub struct Config {
     pub pg_password: String,
     /// PostgreSQL database name.
     pub pg_database: String,
+    /// Absolute `http://` URL fetched by `/upstream`.
+    pub upstream_url: Option<String>,
 }
 
 impl Config {
@@ -72,12 +74,13 @@ impl Config {
             pg_user: DEFAULT_PG_USER.to_string(),
             pg_password: DEFAULT_PG_PASSWORD.to_string(),
             pg_database: DEFAULT_PG_DATABASE.to_string(),
+            upstream_url: None,
         }
     }
 
     /// Load config from `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
     /// `REQUEST_TIMEOUT_MS`, `GREETING`, `DATA_DIR`, `API_KEYS`, `PGHOST`,
-    /// `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`.
+    /// `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, and `UPSTREAM_URL`.
     pub fn from_env() -> Result<Config, std::io::Error> {
         let mut config = from_values(
             env::var("PORT").ok(),
@@ -96,6 +99,9 @@ impl Config {
             env::var("PGPASSWORD").ok(),
             env::var("PGDATABASE").ok(),
         )?;
+        if let Some(value) = nonempty(env::var("UPSTREAM_URL").ok()) {
+            config.upstream_url = Some(value);
+        }
         Ok(config)
     }
 }
@@ -220,6 +226,7 @@ mod tests {
         assert_eq!(config.pg_port, 5432);
         assert_eq!(config.pg_user, "tiny");
         assert_eq!(config.pg_database, "tiny");
+        assert_eq!(config.upstream_url, None);
     }
 
     #[test]

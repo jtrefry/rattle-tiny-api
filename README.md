@@ -4,7 +4,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-8/11 goals complete (73%)
+9/11 goals complete (82%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
@@ -14,7 +14,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 - [x] 6. OpenAPI specification
 - [x] 7. Bearer API keys on protected routes
 - [x] 8. Database
-- [ ] 9. Call other APIs over HTTP
+- [x] 9. Call other APIs over HTTP
 - [ ] 10. Graceful shutdown and readiness
 - [ ] 11. Host on Cloud Run with HTTPS
 
@@ -104,8 +104,11 @@ Config comes from the environment:
 - `PGUSER`, default `tiny`
 - `PGPASSWORD`, default `tiny`
 - `PGDATABASE`, default `tiny`
+- `UPSTREAM_URL`. Absolute `http://` URL used by `/upstream`.
 
 `PUT /notes/{id}` stores a JSON body. `GET /notes/{id}` returns it. Note ids use letters, digits, `-`, and `_`. Those routes require `Authorization: Bearer <key>`.
+
+`GET /upstream` fetches `UPSTREAM_URL`. `POST /upstream` sends a JSON body to that URL. The app speaks HTTP, so the URL must use `http://`.
 
 `GET /openapi.json` returns the OpenAPI 3.0 document for these routes.
 

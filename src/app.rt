@@ -8,14 +8,15 @@ use std::sync::Arc;
 use axum::http::{Response, StatusCode};
 use axum::json::Value;
 use axum::{
-    Json, Path, Query, Router, State, WithJson, WithPath, WithQuery, WithState, WithStatePath,
-    WithStatePathJson,
+    Json, Path, Query, Router, State, WithJson, WithPath, WithQuery, WithState, WithStateJson,
+    WithStatePath, WithStatePathJson,
 };
 
 use axum::IntoResponse;
 
 use crate::config::Config;
 use crate::error::json_error;
+use crate::http_client::{HttpClient, MemoryHttp};
 use crate::openapi;
 use crate::store::{valid_key, MemoryStore, Store};
 
@@ -26,13 +27,19 @@ pub struct AppState {
     pub greeting: String,
     /// Note store.
     pub store: Arc<dyn Store>,
+    /// Outbound HTTP client.
+    pub http: Arc<dyn HttpClient>,
+    /// Absolute URL fetched by `/upstream`.
+    pub upstream_url: Option<String>,
 }
 
 /// Build the router for this process.
-pub fn router(config: &Config, store: Arc<dyn Store>) -> Router<AppState> {
+pub fn router(config: &Config, store: Arc<dyn Store>, http: Arc<dyn HttpClient>) -> Router<AppState> {
     Router::from_state(AppState {
         greeting: config.greeting.clone(),
         store,
+        http,
+        upstream_url: config.upstream_url.clone(),
     })
     .get("/health", health)
     .get("/hello/{name}", WithPath(hello))
@@ -41,6 +48,8 @@ pub fn router(config: &Config, store: Arc<dyn Store>) -> Router<AppState> {
     .post("/echo", WithJson(echo))
     .get("/notes/{id}", WithStatePath(get_note))
     .put("/notes/{id}", WithStatePathJson(put_note))
+    .get("/upstream", WithState(get_upstream))
+    .post("/upstream", WithStateJson(post_upstream))
     .get("/openapi.json", openapi_doc)
     .require_bearer("/notes", config.api_keys.clone())
 }
@@ -89,6 +98,46 @@ fn get_note(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     }
 }
 
+fn get_upstream(State(state): State<AppState>) -> Response {
+    match &state.upstream_url {
+        Some(url) => match state.http.get(url) {
+            Ok(reply) => upstream_response(reply.status, reply.body),
+            Err(_) => json_error(
+                StatusCode::from_u16(502).unwrap(),
+                "upstream request failed",
+            ),
+        },
+        None => json_error(
+            StatusCode::from_u16(503).unwrap(),
+            "upstream is not configured",
+        ),
+    }
+}
+
+fn post_upstream(State(state): State<AppState>, Json(value): Json<Value>) -> Response {
+    match &state.upstream_url {
+        Some(url) => match axum::json::to_vec(&value) {
+            Ok(bytes) => match state.http.post(url, &bytes) {
+                Ok(reply) => upstream_response(reply.status, reply.body),
+                Err(_) => json_error(
+                    StatusCode::from_u16(502).unwrap(),
+                    "upstream request failed",
+                ),
+            },
+            Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "encode failed"),
+        },
+        None => json_error(
+            StatusCode::from_u16(503).unwrap(),
+            "upstream is not configured",
+        ),
+    }
+}
+
+fn upstream_response(status: u16, body: Vec<u8>) -> Response {
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    Response::new(status, body)
+}
+
 fn put_note(State(state): State<AppState>, Path(id): Path<String>, Json(value): Json<Value>) -> Response {
     if !valid_key(&id) {
         return json_error(StatusCode::BAD_REQUEST, "invalid note id");
@@ -114,7 +163,11 @@ mod tests {
     }
 
     fn test_router() -> Router<AppState> {
-        router(&test_config(), Arc::new(MemoryStore::new()))
+        router(
+            &test_config(),
+            Arc::new(MemoryStore::new()),
+            Arc::new(MemoryHttp::new(b"from-upstream")),
+        )
     }
 
     #[test]
@@ -173,6 +226,27 @@ mod tests {
         let body = String::from_utf8(got.body().to_vec()).unwrap();
         assert!(body.contains("\"text\""));
         let _ = Json(Value::Null).into_response();
+    }
+
+    #[test]
+    fn upstream_returns_the_client_body() {
+        let mut config = test_config();
+        config.upstream_url = Some("http://example.test/health".to_string());
+        let router = router(
+            &config,
+            Arc::new(MemoryStore::new()),
+            Arc::new(MemoryHttp::new(b"from-upstream")),
+        );
+        let response = router.call(&request("GET", "/upstream", None));
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.body(), b"from-upstream");
+    }
+
+    #[test]
+    fn upstream_without_config_returns_503() {
+        let router = test_router();
+        let response = router.call(&request("GET", "/upstream", None));
+        assert_eq!(response.status().as_u16(), 503);
     }
 
     #[test]
