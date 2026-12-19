@@ -6,6 +6,8 @@
 use axum::json::Value;
 use axum::{Json, Path, Query, Router, State, WithJson, WithPath, WithQuery, WithState};
 
+use crate::config::Config;
+
 /// Shared process state.
 #[derive(Clone)]
 pub struct AppState {
@@ -14,9 +16,9 @@ pub struct AppState {
 }
 
 /// Build the router for this process.
-pub fn router() -> Router<AppState> {
+pub fn router(config: &Config) -> Router<AppState> {
     Router::from_state(AppState {
-        greeting: "hello".to_string(),
+        greeting: config.greeting.clone(),
     })
     .get("/health", health)
     .get("/hello/{name}", WithPath(hello))
@@ -61,7 +63,7 @@ mod tests {
 
     #[test]
     fn router_dispatches_extractors() {
-        let router = router();
+        let router = router(&Config::new());
         let hello = request("GET", "/hello/ada", None);
         assert_eq!(router.call(&hello).body(), b"hello ada");
         let search = request("GET", "/search?q=rattle", None);
@@ -71,6 +73,24 @@ mod tests {
         let echo = request("POST", "/echo", Some(br#"{"msg":"hi"}"#));
         let body = String::from_utf8(router.call(&echo).body().to_vec()).unwrap();
         assert!(body.contains("\"msg\""));
+    }
+
+    #[test]
+    fn missing_route_returns_json_error() {
+        let router = router(&Config::new());
+        let response = router.call(&request("GET", "/missing", None));
+        assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
+        let body = String::from_utf8(response.body().to_vec()).unwrap();
+        assert!(body.contains("\"error\""));
+    }
+
+    #[test]
+    fn invalid_json_returns_json_error() {
+        let router = router(&Config::new());
+        let response = router.call(&request("POST", "/echo", Some(b"{")));
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+        let body = String::from_utf8(response.body().to_vec()).unwrap();
+        assert!(body.contains("invalid JSON"));
     }
 
     fn request(method: &str, target: &str, body: Option<&[u8]>) -> axum::http::Request {
