@@ -2,3 +2,4 @@
 /MODULE.bazel.lock
 /.rattle-tiny-api
 /*.tmp
+/tiny_api

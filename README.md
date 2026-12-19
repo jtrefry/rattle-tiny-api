@@ -4,7 +4,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-10/11 goals complete (91%)
+11/11 goals complete (100%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
@@ -16,7 +16,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 - [x] 8. Database
 - [x] 9. Call other APIs over HTTP
 - [x] 10. Graceful shutdown and readiness
-- [ ] 11. Host on Cloud Run with HTTPS
+- [x] 11. Host on Cloud Run with HTTPS
 
 ## System
 
@@ -143,6 +143,22 @@ Build the Rattle compiler in the `rattle` clone before the first app build. See 
 ## Publishing
 
 Rattle has no official crate registry. Publish a library by tagging a GitHub release, such as `v0.1.0`. Consumers depend on that git revision with Bazel. Local builds use sibling clones.
+
+## Cloud Run
+
+Build the x86-64 Linux binary, copy it next to the Dockerfile, and build the image:
+
+```
+bazel build //:tiny_api
+cp bazel-bin/tiny_api tiny_api
+docker build --platform linux/amd64 -t tiny-api .
+```
+
+Cloud Run terminates HTTPS and forwards HTTP to the container. The process listens on `0.0.0.0` and `PORT`. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral. A live revision is at `https://rattle-tiny-api-558384276158.us-central1.run.app`.
+
+```
+curl -sS https://rattle-tiny-api-558384276158.us-central1.run.app/health
+```
 
 ## CI
 
