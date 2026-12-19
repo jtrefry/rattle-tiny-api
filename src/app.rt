@@ -42,6 +42,7 @@ pub fn router(config: &Config, store: Arc<dyn Store>, http: Arc<dyn HttpClient>)
         upstream_url: config.upstream_url.clone(),
     })
     .get("/health", health)
+    .get("/ready", WithState(ready))
     .get("/hello/{name}", WithPath(hello))
     .get("/search", WithQuery(search))
     .get("/greet", WithState(greet))
@@ -61,6 +62,16 @@ fn openapi_doc() -> Json<Value> {
 /// Health route. Returns `ok` with status 200.
 pub fn health() -> &'static str {
     "ok"
+}
+
+fn ready(State(state): State<AppState>) -> Response {
+    match state.store.ready() {
+        Ok(()) => Response::new(StatusCode::OK, b"ok"),
+        Err(_) => json_error(
+            StatusCode::from_u16(503).unwrap(),
+            "store is not ready",
+        ),
+    }
 }
 
 fn hello(Path(name): Path<String>) -> String {
@@ -173,6 +184,14 @@ mod tests {
     #[test]
     fn health_body_is_ok() {
         assert_eq!(health(), "ok");
+    }
+
+    #[test]
+    fn ready_returns_ok_when_the_store_is_up() {
+        let router = test_router();
+        let response = router.call(&request("GET", "/ready", None));
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.body(), b"ok");
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub fn document() -> Value {
             "paths",
             object(vec![
                 ("/health", path_item("get", "Health check", text_response("ok"))),
+                ("/ready", path_item("get", "Readiness check", text_response("ok"))),
                 (
                     "/hello/{name}",
                     path_item_with_param(
@@ -232,6 +233,7 @@ mod tests {
         assert_eq!(doc.get("openapi").and_then(Value::as_str), Some("3.0.3"));
         let paths = doc.get("paths").unwrap();
         assert!(paths.get("/health").is_some());
+        assert!(paths.get("/ready").is_some());
         assert!(paths.get("/notes/{id}").is_some());
         assert!(paths.get("/upstream").is_some());
         assert!(paths.get("/openapi.json").is_some());
