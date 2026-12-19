@@ -4,13 +4,13 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-4/11 goals complete (36%)
+5/11 goals complete (45%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
 - [x] 3. Config, structured errors, size limits, timeouts
 - [x] 4. Request log and request ID
-- [ ] 5. File system and a file-backed store
+- [x] 5. File system and a file-backed store
 - [ ] 6. OpenAPI specification
 - [ ] 7. Bearer API keys on protected routes
 - [ ] 8. Database
@@ -97,6 +97,9 @@ Config comes from the environment:
 - `MAX_BODY_BYTES`, default `1048576`
 - `REQUEST_TIMEOUT_MS`, default `30000`
 - `GREETING`, default `hello`
+- `DATA_DIR`, default `data`
+
+`PUT /notes/{id}` stores a JSON body. `GET /notes/{id}` returns it. Note ids use letters, digits, `-`, and `_`.
 
 ```
 curl -sS http://127.0.0.1:8080/health

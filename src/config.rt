@@ -16,6 +16,8 @@ pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 /// Default greeting prefix.
 pub const DEFAULT_GREETING: &str = "hello";
+/// Default directory for the file store.
+pub const DEFAULT_DATA_DIR: &str = "data";
 
 /// Runtime settings for listen, limits, timeouts, and handlers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +32,8 @@ pub struct Config {
     pub timeout: Duration,
     /// Prefix used by the greet route.
     pub greeting: String,
+    /// Directory for the file-backed store.
+    pub data_dir: String,
 }
 
 impl Config {
@@ -41,11 +45,12 @@ impl Config {
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
             greeting: DEFAULT_GREETING.to_string(),
+            data_dir: DEFAULT_DATA_DIR.to_string(),
         }
     }
 
     /// Load config from `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
-    /// `REQUEST_TIMEOUT_MS`, and `GREETING`.
+    /// `REQUEST_TIMEOUT_MS`, `GREETING`, and `DATA_DIR`.
     pub fn from_env() -> Result<Config, std::io::Error> {
         from_values(
             env::var("PORT").ok(),
@@ -53,6 +58,7 @@ impl Config {
             env::var("MAX_BODY_BYTES").ok(),
             env::var("REQUEST_TIMEOUT_MS").ok(),
             env::var("GREETING").ok(),
+            env::var("DATA_DIR").ok(),
         )
     }
 }
@@ -70,6 +76,7 @@ pub fn from_values(
     max_body_bytes: Option<String>,
     timeout_ms: Option<String>,
     greeting: Option<String>,
+    data_dir: Option<String>,
 ) -> Result<Config, std::io::Error> {
     let mut config = Config::new();
     if let Some(value) = nonempty(port) {
@@ -86,6 +93,9 @@ pub fn from_values(
     }
     if let Some(value) = nonempty(greeting) {
         config.greeting = value;
+    }
+    if let Some(value) = nonempty(data_dir) {
+        config.data_dir = value;
     }
     Ok(config)
 }
@@ -128,6 +138,7 @@ mod tests {
         assert_eq!(config.max_body_bytes, 1024 * 1024);
         assert_eq!(config.timeout, Duration::from_millis(30_000));
         assert_eq!(config.greeting, "hello");
+        assert_eq!(config.data_dir, "data");
     }
 
     #[test]
@@ -138,6 +149,7 @@ mod tests {
             Some("256".to_string()),
             Some("1500".to_string()),
             Some("hi".to_string()),
+            Some("/tmp/notes".to_string()),
         )
         .unwrap();
         assert_eq!(config.port, 9090);
@@ -145,11 +157,12 @@ mod tests {
         assert_eq!(config.max_body_bytes, 256);
         assert_eq!(config.timeout, Duration::from_millis(1500));
         assert_eq!(config.greeting, "hi");
+        assert_eq!(config.data_dir, "/tmp/notes");
     }
 
     #[test]
     fn from_values_rejects_a_bad_port() {
-        let error = from_values(Some("nope".to_string()), None, None, None, None).unwrap_err();
+        let error = from_values(Some("nope".to_string()), None, None, None, None, None).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     }
 }

@@ -11,13 +11,19 @@
 mod app;
 mod config;
 mod error;
+mod file_store;
 mod listen;
+mod store;
 
 use std::net::TcpListener;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use axum::http::Limits;
 use axum::{serve, serve_with, ServeConfig};
+
+use crate::file_store::FileStore;
+use crate::store::{MemoryStore, Store};
 
 fn main() -> ExitCode {
     match run() {
@@ -31,10 +37,15 @@ fn main() -> ExitCode {
 
 fn run() -> std::io::Result<()> {
     let config = config::Config::from_env()?;
+    let store: Arc<dyn Store> = Arc::new(FileStore::open(&config.data_dir)?);
     let address = listen::address(config.port);
     let listener = TcpListener::bind(&address)?;
     eprintln!("listening on {address}");
-    serve_with(listener, app::router(&config), serve_config(&config))
+    serve_with(
+        listener,
+        app::router(&config, store),
+        serve_config(&config),
+    )
 }
 
 fn serve_config(config: &config::Config) -> ServeConfig {
@@ -52,12 +63,16 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    fn test_router() -> axum::Router<app::AppState> {
+        app::router(&config::Config::new(), Arc::new(MemoryStore::new()))
+    }
+
     #[test]
     fn health_returns_ok() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            serve(listener, app::router(&config::Config::new())).unwrap();
+            serve(listener, test_router()).unwrap();
         });
         thread::sleep(Duration::from_millis(50));
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -76,7 +91,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            serve(listener, app::router(&config::Config::new())).unwrap();
+            serve(listener, test_router()).unwrap();
         });
         thread::sleep(Duration::from_millis(50));
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -122,11 +137,40 @@ mod tests {
         assert!(body.contains("\"error\""));
     }
 
+    #[test]
+    fn notes_put_then_get() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            serve(listener, test_router()).unwrap();
+        });
+        thread::sleep(Duration::from_millis(50));
+        let put = read_response(
+            port,
+            b"PUT /notes/n1 HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"text\":\"hi\"}",
+        );
+        assert!(put.starts_with("HTTP/1.1 200 OK\r\n"));
+        let get = read_response(
+            port,
+            b"GET /notes/n1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        );
+        assert!(get.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(get.contains("\"text\""));
+    }
+
+    fn read_response(port: u16, request: &[u8]) -> String {
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.write_all(request).unwrap();
+        let mut body = String::new();
+        client.read_to_string(&mut body).unwrap();
+        body
+    }
+
     fn exchange(request: &[u8], config: ServeConfig) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            serve_with(listener, app::router(&config::Config::new()), config).unwrap();
+            serve_with(listener, test_router(), config).unwrap();
         });
         thread::sleep(Duration::from_millis(50));
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();

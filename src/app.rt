@@ -3,28 +3,43 @@
 
 //! Application routes.
 
+use std::sync::Arc;
+
+use axum::http::{Response, StatusCode};
 use axum::json::Value;
-use axum::{Json, Path, Query, Router, State, WithJson, WithPath, WithQuery, WithState};
+use axum::{
+    Json, Path, Query, Router, State, WithJson, WithPath, WithQuery, WithState, WithStatePath,
+    WithStatePathJson,
+};
+
+use axum::IntoResponse;
 
 use crate::config::Config;
+use crate::error::json_error;
+use crate::store::{valid_key, MemoryStore, Store};
 
 /// Shared process state.
 #[derive(Clone)]
 pub struct AppState {
     /// Prefix used by the greet route.
     pub greeting: String,
+    /// Note store.
+    pub store: Arc<dyn Store>,
 }
 
 /// Build the router for this process.
-pub fn router(config: &Config) -> Router<AppState> {
+pub fn router(config: &Config, store: Arc<dyn Store>) -> Router<AppState> {
     Router::from_state(AppState {
         greeting: config.greeting.clone(),
+        store,
     })
     .get("/health", health)
     .get("/hello/{name}", WithPath(hello))
     .get("/search", WithQuery(search))
     .get("/greet", WithState(greet))
     .post("/echo", WithJson(echo))
+    .get("/notes/{id}", WithStatePath(get_note))
+    .put("/notes/{id}", WithStatePathJson(put_note))
 }
 
 /// Health route. Returns `ok` with status 200.
@@ -52,9 +67,42 @@ fn echo(Json(value): Json<Value>) -> Json<Value> {
     Json(value)
 }
 
+fn get_note(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    if !valid_key(&id) {
+        return json_error(StatusCode::BAD_REQUEST, "invalid note id");
+    }
+    match state.store.get(&id) {
+        Ok(Some(bytes)) => {
+            let mut response = Response::new(StatusCode::OK, bytes);
+            response.set_header("Content-Type", "application/json");
+            response
+        }
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "note not found"),
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "store failed"),
+    }
+}
+
+fn put_note(State(state): State<AppState>, Path(id): Path<String>, Json(value): Json<Value>) -> Response {
+    if !valid_key(&id) {
+        return json_error(StatusCode::BAD_REQUEST, "invalid note id");
+    }
+    match axum::json::to_vec(&value) {
+        Ok(bytes) => match state.store.put(&id, &bytes) {
+            Ok(()) => Json(value).into_response(),
+            Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "store failed"),
+        },
+        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "encode failed"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::IntoResponse;
+
+    fn test_router() -> Router<AppState> {
+        router(&Config::new(), Arc::new(MemoryStore::new()))
+    }
 
     #[test]
     fn health_body_is_ok() {
@@ -63,7 +111,7 @@ mod tests {
 
     #[test]
     fn router_dispatches_extractors() {
-        let router = router(&Config::new());
+        let router = test_router();
         let hello = request("GET", "/hello/ada", None);
         assert_eq!(router.call(&hello).body(), b"hello ada");
         let search = request("GET", "/search?q=rattle", None);
@@ -77,20 +125,34 @@ mod tests {
 
     #[test]
     fn missing_route_returns_json_error() {
-        let router = router(&Config::new());
+        let router = test_router();
         let response = router.call(&request("GET", "/missing", None));
-        assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
         let body = String::from_utf8(response.body().to_vec()).unwrap();
         assert!(body.contains("\"error\""));
     }
 
     #[test]
     fn invalid_json_returns_json_error() {
-        let router = router(&Config::new());
+        let router = test_router();
         let response = router.call(&request("POST", "/echo", Some(b"{")));
-        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         let body = String::from_utf8(response.body().to_vec()).unwrap();
         assert!(body.contains("invalid JSON"));
+    }
+
+    #[test]
+    fn notes_round_trip_through_the_store() {
+        let router = test_router();
+        let missing = router.call(&request("GET", "/notes/n1", None));
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        let put = router.call(&request("PUT", "/notes/n1", Some(br#"{"text":"hi"}"#)));
+        assert_eq!(put.status(), StatusCode::OK);
+        let got = router.call(&request("GET", "/notes/n1", None));
+        assert_eq!(got.status(), StatusCode::OK);
+        let body = String::from_utf8(got.body().to_vec()).unwrap();
+        assert!(body.contains("\"text\""));
+        let _ = Json(Value::Null).into_response();
     }
 
     fn request(method: &str, target: &str, body: Option<&[u8]>) -> axum::http::Request {

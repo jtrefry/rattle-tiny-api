@@ -9,9 +9,10 @@ log="$(mktemp)"
 missing_file="$(mktemp)"
 bad_json_file="$(mktemp)"
 headers_file="$(mktemp)"
-trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file" "$headers_file"' EXIT
+data_dir="$(mktemp -d)"
+trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file" "$headers_file"; rm -rf "$data_dir"' EXIT
 
-PORT="$port" "$api_bin" >"$log" 2>&1 &
+PORT="$port" DATA_DIR="$data_dir" "$api_bin" >"$log" 2>&1 &
 pid=$!
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -75,6 +76,18 @@ fi
 if ! grep -q 'request_id=' "$log"; then
     echo "request log was missing" >&2
     cat "$log" >&2
+    exit 1
+fi
+
+put_body="$(curl -fsS -X PUT -H "Content-Type: application/json" -d '{"text":"hi"}' "http://127.0.0.1:${port}/notes/n1")"
+if [[ "$put_body" != *'"text"'* ]]; then
+    echo "put note body was '$put_body'" >&2
+    exit 1
+fi
+
+get_body="$(curl -fsS "http://127.0.0.1:${port}/notes/n1")"
+if [[ "$get_body" != *'"text"'* ]]; then
+    echo "get note body was '$get_body'" >&2
     exit 1
 fi
 

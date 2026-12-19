@@ -1,0 +1,82 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Store port for note bodies.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// Read and write note bodies by id.
+pub trait Store: Send + Sync {
+    /// Return the stored bytes, or `None` when the id is missing.
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error>;
+    /// Write `value` under `key`.
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error>;
+}
+
+/// True when `key` is a short file-safe id.
+pub fn valid_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+fn lock_error() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Other, "store lock failed")
+}
+
+/// In-memory store for unit tests.
+pub struct MemoryStore {
+    values: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+impl MemoryStore {
+    /// Empty store.
+    pub fn new() -> MemoryStore {
+        MemoryStore {
+            values: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl Default for MemoryStore {
+    fn default() -> MemoryStore {
+        MemoryStore::new()
+    }
+}
+
+impl Store for MemoryStore {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error> {
+        let values = self.values.lock().map_err(|_| lock_error())?;
+        Ok(values.get(key).cloned())
+    }
+
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error> {
+        let mut values = self.values.lock().map_err(|_| lock_error())?;
+        values.insert(key.to_string(), value.to_vec());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_key_accepts_simple_ids() {
+        assert!(valid_key("note-1"));
+        assert!(!valid_key(""));
+        assert!(!valid_key("../etc"));
+        assert!(!valid_key("has space"));
+    }
+
+    #[test]
+    fn memory_store_round_trips() {
+        let store = MemoryStore::new();
+        store.put("a", b"hello").unwrap();
+        assert_eq!(store.get("a").unwrap(), Some(b"hello".to_vec()));
+        assert_eq!(store.get("missing").unwrap(), None);
+    }
+}
