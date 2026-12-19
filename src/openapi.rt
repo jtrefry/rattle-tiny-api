@@ -1,0 +1,216 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! OpenAPI document for the Tiny API routes.
+
+use axum::json::Value;
+
+/// OpenAPI 3.0 document for the routes this process serves.
+pub fn document() -> Value {
+    object(vec![
+        ("openapi", string("3.0.3")),
+        (
+            "info",
+            object(vec![
+                ("title", string("Rattle Tiny API")),
+                ("version", string("0.6.0")),
+            ]),
+        ),
+        (
+            "paths",
+            object(vec![
+                ("/health", path_item("get", "Health check", text_response("ok"))),
+                (
+                    "/hello/{name}",
+                    path_item_with_param(
+                        "get",
+                        "Greet a name from the path",
+                        "name",
+                        text_response("hello ada"),
+                    ),
+                ),
+                (
+                    "/search",
+                    path_item_with_query("get", "Echo the q query value", "q", text_response("rattle")),
+                ),
+                ("/greet", path_item("get", "Return the configured greeting", text_response("hello"))),
+                (
+                    "/echo",
+                    path_item_with_json("post", "Echo a JSON body", json_response()),
+                ),
+                (
+                    "/notes/{id}",
+                    notes_path(),
+                ),
+                (
+                    "/openapi.json",
+                    path_item("get", "OpenAPI document", json_response()),
+                ),
+            ]),
+        ),
+    ])
+}
+
+fn notes_path() -> Value {
+    object(vec![
+        (
+            "get",
+            operation(
+                "Read a stored note",
+                Some(path_param("id")),
+                None,
+                json_response(),
+            ),
+        ),
+        (
+            "put",
+            operation(
+                "Store a note",
+                Some(path_param("id")),
+                Some(json_body()),
+                json_response(),
+            ),
+        ),
+    ])
+}
+
+fn path_item(method: &str, summary: &str, response: Value) -> Value {
+    object(vec![(method, operation(summary, None, None, response))])
+}
+
+fn path_item_with_param(method: &str, summary: &str, name: &str, response: Value) -> Value {
+    object(vec![(
+        method,
+        operation(summary, Some(path_param(name)), None, response),
+    )])
+}
+
+fn path_item_with_query(method: &str, summary: &str, name: &str, response: Value) -> Value {
+    object(vec![(
+        method,
+        operation(summary, Some(query_param(name)), None, response),
+    )])
+}
+
+fn path_item_with_json(method: &str, summary: &str, response: Value) -> Value {
+    object(vec![(
+        method,
+        operation(summary, None, Some(json_body()), response),
+    )])
+}
+
+fn operation(summary: &str, parameter: Option<Value>, body: Option<Value>, response: Value) -> Value {
+    let mut fields = vec![("summary", string(summary))];
+    if let Some(parameter) = parameter {
+        fields.push(("parameters", Value::Array(vec![parameter])));
+    }
+    if let Some(body) = body {
+        fields.push(("requestBody", body));
+    }
+    fields.push((
+        "responses",
+        object(vec![("200", response), ("400", error_response()), ("404", error_response())]),
+    ));
+    object(fields)
+}
+
+fn path_param(name: &str) -> Value {
+    object(vec![
+        ("name", string(name)),
+        ("in", string("path")),
+        ("required", Value::Bool(true)),
+        ("schema", object(vec![("type", string("string"))])),
+    ])
+}
+
+fn query_param(name: &str) -> Value {
+    object(vec![
+        ("name", string(name)),
+        ("in", string("query")),
+        ("required", Value::Bool(false)),
+        ("schema", object(vec![("type", string("string"))])),
+    ])
+}
+
+fn json_body() -> Value {
+    object(vec![
+        ("required", Value::Bool(true)),
+        (
+            "content",
+            object(vec![(
+                "application/json",
+                object(vec![("schema", object(vec![("type", string("object"))]))]),
+            )]),
+        ),
+    ])
+}
+
+fn text_response(example: &str) -> Value {
+    object(vec![
+        ("description", string("OK")),
+        (
+            "content",
+            object(vec![(
+                "text/plain",
+                object(vec![
+                    ("schema", object(vec![("type", string("string"))])),
+                    ("example", string(example)),
+                ]),
+            )]),
+        ),
+    ])
+}
+
+fn json_response() -> Value {
+    object(vec![
+        ("description", string("OK")),
+        (
+            "content",
+            object(vec![(
+                "application/json",
+                object(vec![("schema", object(vec![("type", string("object"))]))]),
+            )]),
+        ),
+    ])
+}
+
+fn error_response() -> Value {
+    object(vec![
+        ("description", string("Error")),
+        (
+            "content",
+            object(vec![(
+                "application/json",
+                object(vec![("schema", object(vec![("type", string("object"))]))]),
+            )]),
+        ),
+    ])
+}
+
+fn object(fields: Vec<(&str, Value)>) -> Value {
+    Value::Object(
+        fields
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect(),
+    )
+}
+
+fn string(text: &str) -> Value {
+    Value::String(text.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_lists_health_and_notes() {
+        let doc = document();
+        assert_eq!(doc.get("openapi").and_then(Value::as_str), Some("3.0.3"));
+        let paths = doc.get("paths").unwrap();
+        assert!(paths.get("/health").is_some());
+        assert!(paths.get("/notes/{id}").is_some());
+        assert!(paths.get("/openapi.json").is_some());
+    }
+}
