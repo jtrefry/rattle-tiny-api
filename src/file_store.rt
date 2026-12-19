@@ -56,6 +56,17 @@ impl Store for FileStore {
         let path = self.path_for(key)?;
         fs::write(&path, value)
     }
+
+    fn ready(&self) -> Result<(), std::io::Error> {
+        if fs::exists(&self.root)? {
+            Ok(())
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "store directory is missing",
+            ))
+        }
+    }
 }
 
 #[cfg(test)]

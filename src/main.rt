@@ -3,8 +3,9 @@
 
 //! Rattle Tiny API.
 //!
-//! Build a [`Router`], attach routes, and start the server with [`serve_with`].
+//! Build a [`Router`], attach routes, and start the server with [`serve_until_with`].
 //! The process listens on `0.0.0.0` and `PORT`, default `8080`.
+//! `SIGINT` and `SIGTERM` stop the accept loop.
 
 #![dialect(Rust)]
 
@@ -21,10 +22,12 @@ mod store;
 
 use std::net::TcpListener;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::thread;
 
 use axum::http::Limits;
-use axum::{serve, serve_with, ServeConfig};
+use axum::{serve, serve_until_with, serve_with, ServeConfig};
 
 use crate::file_store::FileStore;
 use crate::http_adapter::HttpAdapter;
@@ -43,6 +46,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> std::io::Result<()> {
+    let signals = std::signal::Signals::new(&[
+        std::signal::Signal::Interrupt,
+        std::signal::Signal::Terminate,
+    ])?;
     let config = config::Config::from_env()?;
     let store = open_store(&config)?;
     let http: Arc<dyn HttpClient> = Arc::new(HttpAdapter::new(
@@ -52,9 +59,16 @@ fn run() -> std::io::Result<()> {
     let address = listen::address(config.port);
     let listener = TcpListener::bind(&address)?;
     eprintln!("listening on {address}");
-    serve_with(
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_flag = Arc::clone(&stop);
+    thread::spawn(move || {
+        let _ = signals.wait();
+        stop_flag.store(true, Ordering::SeqCst);
+    });
+    serve_until_with(
         listener,
         app::router(&config, store, http),
+        stop,
         serve_config(&config),
     )
 }

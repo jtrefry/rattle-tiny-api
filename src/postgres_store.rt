@@ -67,6 +67,12 @@ impl Store for PostgresStore {
         client.query(&sql).map_err(to_io)?;
         Ok(())
     }
+
+    fn ready(&self) -> Result<(), std::io::Error> {
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        client.query("SELECT 1").map_err(to_io)?;
+        Ok(())
+    }
 }
 
 fn lock_error() -> std::io::Error {

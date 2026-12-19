@@ -12,6 +12,8 @@ pub trait Store: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error>;
     /// Write `value` under `key`.
     fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error>;
+    /// True when the store can serve reads and writes.
+    fn ready(&self) -> Result<(), std::io::Error>;
 }
 
 /// True when `key` is a short file-safe id.
@@ -56,6 +58,11 @@ impl Store for MemoryStore {
     fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error> {
         let mut values = self.values.lock().map_err(|_| lock_error())?;
         values.insert(key.to_string(), value.to_vec());
+        Ok(())
+    }
+
+    fn ready(&self) -> Result<(), std::io::Error> {
+        let _ = self.values.lock().map_err(|_| lock_error())?;
         Ok(())
     }
 }

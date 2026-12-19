@@ -63,6 +63,12 @@ if [[ "$body" != "ok" ]]; then
     exit 1
 fi
 
+ready="$(curl -fsS "http://127.0.0.1:${port}/ready")"
+if [[ "$ready" != "ok" ]]; then
+    echo "ready body was '$ready'" >&2
+    exit 1
+fi
+
 hello="$(curl -fsS "http://127.0.0.1:${port}/hello/ada")"
 if [[ "$hello" != "hello ada" ]]; then
     echo "hello body was '$hello'" >&2
@@ -139,9 +145,24 @@ if [[ "$upstream" != "from-upstream" ]]; then
 fi
 
 openapi="$(curl -fsS "http://127.0.0.1:${port}/openapi.json")"
-if [[ "$openapi" != *'"openapi"'* || "$openapi" != *'/health'* || "$openapi" != *'/upstream'* ]]; then
+if [[ "$openapi" != *'"openapi"'* || "$openapi" != *'/health'* || "$openapi" != *'/ready'* || "$openapi" != *'/upstream'* ]]; then
     echo "openapi body was '$openapi'" >&2
     exit 1
 fi
+
+kill -TERM "$pid"
+stopped=0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+        stopped=1
+        break
+    fi
+    sleep 0.1
+done
+if [[ "$stopped" != "1" ]]; then
+    echo "server did not stop after SIGTERM" >&2
+    exit 1
+fi
+pid=""
 
 echo "smoke ok"
