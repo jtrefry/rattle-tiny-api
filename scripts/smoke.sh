@@ -24,4 +24,28 @@ if [[ "$body" != "ok" ]]; then
     exit 1
 fi
 
+hello="$(curl -fsS "http://127.0.0.1:${port}/hello/ada")"
+if [[ "$hello" != "hello ada" ]]; then
+    echo "hello body was '$hello'" >&2
+    exit 1
+fi
+
+search="$(curl -fsS "http://127.0.0.1:${port}/search?q=rattle")"
+if [[ "$search" != "rattle" ]]; then
+    echo "search body was '$search'" >&2
+    exit 1
+fi
+
+greet="$(curl -fsS "http://127.0.0.1:${port}/greet")"
+if [[ "$greet" != "hello" ]]; then
+    echo "greet body was '$greet'" >&2
+    exit 1
+fi
+
+echo_body="$(curl -fsS -H "Content-Type: application/json" -d '{"msg":"hi"}' "http://127.0.0.1:${port}/echo")"
+if [[ "$echo_body" != *'"msg"'* ]]; then
+    echo "echo body was '$echo_body'" >&2
+    exit 1
+fi
+
 echo "smoke ok"

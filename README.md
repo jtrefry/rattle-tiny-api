@@ -4,10 +4,10 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-1/11 goals complete (9%)
+2/11 goals complete (18%)
 
 - [x] 1. Serve HTTP with a health route
-- [ ] 2. Router, handlers, extractors, responses, state
+- [x] 2. Router, handlers, extractors, responses, state
 - [ ] 3. Config, structured errors, size limits, timeouts
 - [ ] 4. Request log and request ID
 - [ ] 5. File system and a file-backed store

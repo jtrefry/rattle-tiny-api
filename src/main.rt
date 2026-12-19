@@ -3,8 +3,8 @@
 
 //! Rattle Tiny API.
 //!
-//! Build a [`Router`], attach the health route, and start the server with
-//! [`serve`]. The process listens on `0.0.0.0` and `PORT`, default `8080`.
+//! Build a [`Router`], attach routes, and start the server with [`serve`].
+//! The process listens on `0.0.0.0` and `PORT`, default `8080`.
 
 #![dialect(Rust)]
 
@@ -57,5 +57,23 @@ mod tests {
         client.read_to_string(&mut body).unwrap();
         assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(body.ends_with("ok"));
+    }
+
+    #[test]
+    fn hello_path_returns_name() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            serve(listener, app::router()).unwrap();
+        });
+        thread::sleep(Duration::from_millis(50));
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client
+            .write_all(b"GET /hello/ada HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut body = String::new();
+        client.read_to_string(&mut body).unwrap();
+        assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(body.ends_with("hello ada"));
     }
 }
