@@ -24,6 +24,12 @@ jobs:
           repository: jtrefry/rattle-http
           path: rattle-http
 
+      - name: Check out rattle-json
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-json
+          path: rattle-json
+
       - name: Check out rattle-axum
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -56,6 +62,7 @@ jobs:
           mkdir -p "$HOME/layout"
           mv rattle-src "$HOME/layout/rattle"
           mv rattle-http "$HOME/layout/rattle-http"
+          mv rattle-json "$HOME/layout/rattle-json"
           mv rattle-axum "$HOME/layout/rattle-axum"
           # The app checkout is the workspace. Point MODULE paths at the layout.
           python3 - <<'PY'
@@ -64,6 +71,7 @@ jobs:
           text = p.read_text()
           text = text.replace("../rattle/rattle", str(Path.home() / "layout/rattle/rattle"))
           text = text.replace("../rattle-http", str(Path.home() / "layout/rattle-http"))
+          text = text.replace("../rattle-json", str(Path.home() / "layout/rattle-json"))
           text = text.replace("../rattle-axum", str(Path.home() / "layout/rattle-axum"))
           p.write_text(text)
           PY

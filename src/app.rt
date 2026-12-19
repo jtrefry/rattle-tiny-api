@@ -3,16 +3,51 @@
 
 //! Application routes.
 
-use axum::Router;
+use axum::json::Value;
+use axum::{Json, Path, Query, Router, State, WithJson, WithPath, WithQuery, WithState};
+
+/// Shared process state.
+#[derive(Clone)]
+pub struct AppState {
+    /// Prefix used by the greet route.
+    pub greeting: String,
+}
 
 /// Build the router for this process.
-pub fn router() -> Router {
-    Router::new().get("/health", health)
+pub fn router() -> Router<AppState> {
+    Router::from_state(AppState {
+        greeting: "hello".to_string(),
+    })
+    .get("/health", health)
+    .get("/hello/{name}", WithPath(hello))
+    .get("/search", WithQuery(search))
+    .get("/greet", WithState(greet))
+    .post("/echo", WithJson(echo))
 }
 
 /// Health route. Returns `ok` with status 200.
 pub fn health() -> &'static str {
     "ok"
+}
+
+fn hello(Path(name): Path<String>) -> String {
+    format!("hello {name}")
+}
+
+fn search(Query(pairs): Query<Vec<(String, String)>>) -> String {
+    pairs
+        .iter()
+        .find(|(key, _)| key == "q")
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default()
+}
+
+fn greet(State(state): State<AppState>) -> String {
+    state.greeting
+}
+
+fn echo(Json(value): Json<Value>) -> Json<Value> {
+    Json(value)
 }
 
 #[cfg(test)]
@@ -22,5 +57,29 @@ mod tests {
     #[test]
     fn health_body_is_ok() {
         assert_eq!(health(), "ok");
+    }
+
+    #[test]
+    fn router_dispatches_extractors() {
+        let router = router();
+        let hello = request("GET", "/hello/ada", None);
+        assert_eq!(router.call(&hello).body(), b"hello ada");
+        let search = request("GET", "/search?q=rattle", None);
+        assert_eq!(router.call(&search).body(), b"rattle");
+        let greet = request("GET", "/greet", None);
+        assert_eq!(router.call(&greet).body(), b"hello");
+        let echo = request("POST", "/echo", Some(br#"{"msg":"hi"}"#));
+        let body = String::from_utf8(router.call(&echo).body().to_vec()).unwrap();
+        assert!(body.contains("\"msg\""));
+    }
+
+    fn request(method: &str, target: &str, body: Option<&[u8]>) -> axum::http::Request {
+        axum::http::Request::new(
+            axum::http::Method::parse(method).unwrap(),
+            axum::http::Uri::parse(target).unwrap(),
+            axum::http::Version::Http11,
+            axum::http::HeaderMap::new(),
+            body.unwrap_or(&[]).to_vec(),
+        )
     }
 }
