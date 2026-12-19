@@ -12,7 +12,7 @@ headers_file="$(mktemp)"
 data_dir="$(mktemp -d)"
 trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file" "$headers_file"; rm -rf "$data_dir"' EXIT
 
-PORT="$port" DATA_DIR="$data_dir" "$api_bin" >"$log" 2>&1 &
+PORT="$port" DATA_DIR="$data_dir" API_KEYS="smoke-key" "$api_bin" >"$log" 2>&1 &
 pid=$!
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -79,13 +79,19 @@ if ! grep -q 'request_id=' "$log"; then
     exit 1
 fi
 
-put_body="$(curl -fsS -X PUT -H "Content-Type: application/json" -d '{"text":"hi"}' "http://127.0.0.1:${port}/notes/n1")"
+denied_status="$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:${port}/notes/n1")"
+if [[ "$denied_status" != "401" ]]; then
+    echo "unauthenticated note read was $denied_status" >&2
+    exit 1
+fi
+
+put_body="$(curl -fsS -X PUT -H "Authorization: Bearer smoke-key" -H "Content-Type: application/json" -d '{"text":"hi"}' "http://127.0.0.1:${port}/notes/n1")"
 if [[ "$put_body" != *'"text"'* ]]; then
     echo "put note body was '$put_body'" >&2
     exit 1
 fi
 
-get_body="$(curl -fsS "http://127.0.0.1:${port}/notes/n1")"
+get_body="$(curl -fsS -H "Authorization: Bearer smoke-key" "http://127.0.0.1:${port}/notes/n1")"
 if [[ "$get_body" != *'"text"'* ]]; then
     echo "get note body was '$get_body'" >&2
     exit 1
