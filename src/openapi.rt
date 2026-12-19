@@ -13,7 +13,7 @@ pub fn document() -> Value {
             "info",
             object(vec![
                 ("title", string("Rattle Tiny API")),
-                ("version", string("0.6.0")),
+                ("version", string("0.9.0")),
             ]),
         ),
         (
@@ -43,10 +43,32 @@ pub fn document() -> Value {
                     notes_path(),
                 ),
                 (
+                    "/upstream",
+                    upstream_path(),
+                ),
+                (
                     "/openapi.json",
                     path_item("get", "OpenAPI document", json_response()),
                 ),
             ]),
+        ),
+    ])
+}
+
+fn upstream_path() -> Value {
+    object(vec![
+        (
+            "get",
+            operation("Fetch UPSTREAM_URL", None, None, text_response("from-upstream")),
+        ),
+        (
+            "post",
+            operation(
+                "Post JSON to UPSTREAM_URL",
+                None,
+                Some(json_body()),
+                text_response("from-upstream"),
+            ),
         ),
     ])
 }
@@ -211,6 +233,7 @@ mod tests {
         let paths = doc.get("paths").unwrap();
         assert!(paths.get("/health").is_some());
         assert!(paths.get("/notes/{id}").is_some());
+        assert!(paths.get("/upstream").is_some());
         assert!(paths.get("/openapi.json").is_some());
     }
 }

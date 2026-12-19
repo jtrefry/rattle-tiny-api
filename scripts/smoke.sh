@@ -10,11 +10,43 @@ missing_file="$(mktemp)"
 bad_json_file="$(mktemp)"
 headers_file="$(mktemp)"
 data_dir="$(mktemp -d)"
-trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file" "$headers_file"; rm -rf "$data_dir"' EXIT
+upstream_port=18090
+python3 - <<PY &
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"from-upstream"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        self.rfile.read(length)
+        body = b"from-upstream"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, format, *args):
+        return
+HTTPServer(("127.0.0.1", ${upstream_port}), Handler).serve_forever()
+PY
+upstream_pid=$!
+pid=""
+trap 'kill "$pid" "$upstream_pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file" "$headers_file"; rm -rf "$data_dir"' EXIT
+
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if curl -fsS "http://127.0.0.1:${upstream_port}/health" >/dev/null 2>&1; then
+        break
+    fi
+    sleep 0.1
+done
 
 PORT="$port" DATA_DIR="$data_dir" API_KEYS="smoke-key" \
     PGHOST="${PGHOST:-}" PGPORT="${PGPORT:-}" PGUSER="${PGUSER:-}" \
     PGPASSWORD="${PGPASSWORD:-}" PGDATABASE="${PGDATABASE:-}" \
+    UPSTREAM_URL="http://127.0.0.1:${upstream_port}/health" \
     "$api_bin" >"$log" 2>&1 &
 pid=$!
 
@@ -100,8 +132,14 @@ if [[ "$get_body" != *'"text"'* ]]; then
     exit 1
 fi
 
+upstream="$(curl -fsS "http://127.0.0.1:${port}/upstream")"
+if [[ "$upstream" != "from-upstream" ]]; then
+    echo "upstream body was '$upstream'" >&2
+    exit 1
+fi
+
 openapi="$(curl -fsS "http://127.0.0.1:${port}/openapi.json")"
-if [[ "$openapi" != *'"openapi"'* || "$openapi" != *'/health'* ]]; then
+if [[ "$openapi" != *'"openapi"'* || "$openapi" != *'/health'* || "$openapi" != *'/upstream'* ]]; then
     echo "openapi body was '$openapi'" >&2
     exit 1
 fi

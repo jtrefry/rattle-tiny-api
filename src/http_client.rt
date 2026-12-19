@@ -1,0 +1,68 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Outbound HTTP port.
+
+/// Reply from an outbound HTTP call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpReply {
+    /// Status code from the peer.
+    pub status: u16,
+    /// Buffered body.
+    pub body: Vec<u8>,
+}
+
+/// Call another HTTP API.
+pub trait HttpClient: Send + Sync {
+    /// GET `url`.
+    fn get(&self, url: &str) -> Result<HttpReply, std::io::Error>;
+    /// POST `body` to `url`.
+    fn post(&self, url: &str, body: &[u8]) -> Result<HttpReply, std::io::Error>;
+}
+
+/// Fake client for unit tests.
+pub struct MemoryHttp {
+    get_body: Vec<u8>,
+    post_body: Vec<u8>,
+}
+
+impl MemoryHttp {
+    /// Client that returns `body` for GET and POST.
+    pub fn new(body: &[u8]) -> MemoryHttp {
+        MemoryHttp {
+            get_body: body.to_vec(),
+            post_body: body.to_vec(),
+        }
+    }
+}
+
+impl HttpClient for MemoryHttp {
+    fn get(&self, _url: &str) -> Result<HttpReply, std::io::Error> {
+        Ok(HttpReply {
+            status: 200,
+            body: self.get_body.clone(),
+        })
+    }
+
+    fn post(&self, _url: &str, _body: &[u8]) -> Result<HttpReply, std::io::Error> {
+        Ok(HttpReply {
+            status: 200,
+            body: self.post_body.clone(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_http_returns_the_stub_body() {
+        let client = MemoryHttp::new(b"from-upstream");
+        assert_eq!(client.get("http://example.test/").unwrap().body, b"from-upstream");
+        assert_eq!(
+            client.post("http://example.test/", b"{}").unwrap().body,
+            b"from-upstream"
+        );
+    }
+}
