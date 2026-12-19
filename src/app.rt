@@ -1,0 +1,26 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Application routes.
+
+use axum::Router;
+
+/// Build the router for this process.
+pub fn router() -> Router {
+    Router::new().get("/health", health)
+}
+
+/// Health route. Returns `ok` with status 200.
+pub fn health() -> &'static str {
+    "ok"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn health_body_is_ok() {
+        assert_eq!(health(), "ok");
+    }
+}

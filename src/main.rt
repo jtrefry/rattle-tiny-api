@@ -1,0 +1,61 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Rattle Tiny API.
+//!
+//! Build a [`Router`], attach the health route, and start the server with
+//! [`serve`]. The process listens on `0.0.0.0` and `PORT`, default `8080`.
+
+#![dialect(Rust)]
+
+mod app;
+mod listen;
+
+use std::net::TcpListener;
+use std::process::ExitCode;
+
+use axum::serve;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> std::io::Result<()> {
+    let address = listen::address()?;
+    let listener = TcpListener::bind(&address)?;
+    eprintln!("listening on {address}");
+    serve(listener, app::router())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn health_returns_ok() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            serve(listener, app::router()).unwrap();
+        });
+        thread::sleep(Duration::from_millis(50));
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client
+            .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut body = String::new();
+        client.read_to_string(&mut body).unwrap();
+        assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(body.ends_with("ok"));
+    }
+}
