@@ -1,0 +1,16 @@
+# Agent notes
+
+- Develop on the Linux VM. Build and run there.
+- Work on a branch. Commit and push only when asked.
+- One change at a time. Leave a working server.
+- Follow Axum names and app patterns: `Router`, handlers, extractors, `State`, `serve`.
+- Keep libraries minimal. Leave names and layout ready to grow toward the matching Axum crates.
+- Use SOLID in that Axum shape. Keep ports in this app. Put reusable adapters in `rattle-http`, `rattle-axum`, and `rattle-postgres`.
+- Use the Rust dialect, Bazel, and MIT headers: copyright 2026 James Trefry.
+- Return `Result` from parse, IO, and handlers. Map errors to HTTP responses.
+- Bound header and body reads. Share state through `State`. Listen on `0.0.0.0` and `PORT`, default `8080`.
+- Write unit tests, integration tests, and a smoke script. A change is done when `bazel test` passes.
+- When a goal is done, update the README progress count, percent, and checklist.
+- Mermaid diagrams: leave the theme unset. Use `fill:none`, stroke only, and no label `color`.
+- Local Bazel builds use sibling clones under the parent folder. Publish a library with a git tag. Rattle has no official crate registry.
+- Read `docs/architecture/` for diagrams and patterns. Read `docs/plans/libraries.md` for the library plan.
