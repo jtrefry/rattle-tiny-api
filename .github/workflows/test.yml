@@ -31,10 +31,15 @@ jobs:
           path: rattle-axum
 
       - name: Install Bazelisk
+        env:
+          BAZELISK_SHA256: fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
         run: |
-          curl -fsSL -o /usr/local/bin/bazel https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-amd64
-          chmod +x /usr/local/bin/bazel
-          bazel --version
+          mkdir -p "$HOME/bin"
+          curl -fsSL -o "$HOME/bin/bazel" https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-amd64
+          echo "${BAZELISK_SHA256}  $HOME/bin/bazel" | sha256sum -c
+          chmod +x "$HOME/bin/bazel"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          "$HOME/bin/bazel" --version
 
       - name: Install the prebuilt compiler
         env:
