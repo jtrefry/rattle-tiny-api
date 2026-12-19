@@ -67,6 +67,7 @@ mod tests {
         let mut body = String::new();
         client.read_to_string(&mut body).unwrap();
         assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(body.to_ascii_lowercase().contains("x-request-id:"));
         assert!(body.ends_with("ok"));
     }
 
@@ -86,6 +87,15 @@ mod tests {
         client.read_to_string(&mut body).unwrap();
         assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(body.ends_with("hello ada"));
+    }
+
+    #[test]
+    fn echoes_a_caller_request_id() {
+        let body = exchange(
+            b"GET /health HTTP/1.1\r\nHost: localhost\r\nX-Request-Id: smoke-1\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        assert!(body.to_ascii_lowercase().contains("x-request-id: smoke-1"));
     }
 
     #[test]

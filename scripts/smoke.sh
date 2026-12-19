@@ -8,7 +8,8 @@ port="${PORT:-18080}"
 log="$(mktemp)"
 missing_file="$(mktemp)"
 bad_json_file="$(mktemp)"
-trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file"' EXIT
+headers_file="$(mktemp)"
+trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file" "$headers_file"' EXIT
 
 PORT="$port" "$api_bin" >"$log" 2>&1 &
 pid=$!
@@ -61,6 +62,19 @@ bad_json_status="$(curl -sS -o "$bad_json_file" -w "%{http_code}" -H "Content-Ty
 bad_json_body="$(cat "$bad_json_file")"
 if [[ "$bad_json_status" != "400" || "$bad_json_body" != *'"error"'* ]]; then
     echo "invalid JSON was $bad_json_status '$bad_json_body'" >&2
+    exit 1
+fi
+
+curl -sS -D "$headers_file" -o /dev/null -H "X-Request-Id: smoke-1" "http://127.0.0.1:${port}/health"
+if ! grep -qi '^x-request-id: smoke-1' "$headers_file"; then
+    echo "request id header was missing" >&2
+    cat "$headers_file" >&2
+    exit 1
+fi
+
+if ! grep -q 'request_id=' "$log"; then
+    echo "request log was missing" >&2
+    cat "$log" >&2
     exit 1
 fi
 
