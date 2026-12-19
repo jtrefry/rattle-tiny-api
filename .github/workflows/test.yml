@@ -7,6 +7,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tiny
+          POSTGRES_PASSWORD: tiny
+          POSTGRES_DB: tiny
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tiny -d tiny"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Check out the app
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -36,6 +50,12 @@ jobs:
           repository: jtrefry/rattle-axum
           path: rattle-axum
 
+      - name: Check out rattle-postgres
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-postgres
+          path: rattle-postgres
+
       - name: Install Bazelisk
         env:
           BAZELISK_SHA256: fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
@@ -64,6 +84,7 @@ jobs:
           mv rattle-http "$HOME/layout/rattle-http"
           mv rattle-json "$HOME/layout/rattle-json"
           mv rattle-axum "$HOME/layout/rattle-axum"
+          mv rattle-postgres "$HOME/layout/rattle-postgres"
           # The app checkout is the workspace. Point MODULE paths at the layout.
           python3 - <<'PY'
           from pathlib import Path
@@ -73,6 +94,7 @@ jobs:
           text = text.replace("../rattle-http", str(Path.home() / "layout/rattle-http"))
           text = text.replace("../rattle-json", str(Path.home() / "layout/rattle-json"))
           text = text.replace("../rattle-axum", str(Path.home() / "layout/rattle-axum"))
+          text = text.replace("../rattle-postgres", str(Path.home() / "layout/rattle-postgres"))
           p.write_text(text)
           PY
 
@@ -84,3 +106,5 @@ jobs:
           bazel build //:tiny_api
           chmod +x scripts/smoke.sh
           ./scripts/smoke.sh bazel-bin/tiny_api
+          PGHOST=127.0.0.1 PGUSER=tiny PGPASSWORD=tiny PGDATABASE=tiny \
+            ./scripts/smoke.sh bazel-bin/tiny_api

@@ -4,7 +4,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-7/11 goals complete (64%)
+8/11 goals complete (73%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
@@ -13,7 +13,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 - [x] 5. File system and a file-backed store
 - [x] 6. OpenAPI specification
 - [x] 7. Bearer API keys on protected routes
-- [ ] 8. Database
+- [x] 8. Database
 - [ ] 9. Call other APIs over HTTP
 - [ ] 10. Graceful shutdown and readiness
 - [ ] 11. Host on Cloud Run with HTTPS
@@ -38,7 +38,7 @@ flowchart TB
     class client,cloudRun,app,axum,http,json,postgres box
 ```
 
-The app speaks HTTP. Cloud Run terminates HTTPS. `rattle-postgres` lands with the database goal.
+The app speaks HTTP. Cloud Run terminates HTTPS. Set `PGHOST` to store notes in PostgreSQL.
 
 ## Security warning
 
@@ -78,7 +78,7 @@ Implement in this order:
 
 ## Approach
 
-Each change should leave a working server. On Cloud Run, clients use HTTPS. Cloud Run terminates TLS, forwards HTTP to the container, and sends the container’s HTTP reply back as HTTPS. The app itself reads and writes HTTP, including calls to other APIs. The first store is a file. A database client comes later.
+Each change should leave a working server. On Cloud Run, clients use HTTPS. Cloud Run terminates TLS, forwards HTTP to the container, and sends the container’s HTTP reply back as HTTPS. The app itself reads and writes HTTP, including calls to other APIs. Notes use the file store by default. Set `PGHOST` to use PostgreSQL.
 
 ## Run
 
@@ -99,6 +99,11 @@ Config comes from the environment:
 - `GREETING`, default `hello`
 - `DATA_DIR`, default `data`
 - `API_KEYS`, comma-separated Bearer keys. Empty means `/notes` rejects every request.
+- `PGHOST`. When set, notes use PostgreSQL.
+- `PGPORT`, default `5432`
+- `PGUSER`, default `tiny`
+- `PGPASSWORD`, default `tiny`
+- `PGDATABASE`, default `tiny`
 
 `PUT /notes/{id}` stores a JSON body. `GET /notes/{id}` returns it. Note ids use letters, digits, `-`, and `_`. Those routes require `Authorization: Bearer <key>`.
 
@@ -128,7 +133,7 @@ git clone https://github.com/jtrefry/rattle-json.git
 git clone https://github.com/jtrefry/rattle-postgres.git
 ```
 
-On the VM those folders live under `/home/j`. Create each library repo when its first goal needs it.
+On the VM those folders live under `/home/j`.
 
 Build the Rattle compiler in the `rattle` clone before the first app build. See the [Rattle README](https://github.com/anthropics/rattle).
 

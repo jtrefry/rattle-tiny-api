@@ -26,3 +26,9 @@ local_path_override(
     module_name = "rattle_axum",
     path = "../rattle-axum",
 )
+
+bazel_dep(name = "rattle_postgres")
+local_path_override(
+    module_name = "rattle_postgres",
+    path = "../rattle-postgres",
+)

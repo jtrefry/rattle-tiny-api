@@ -12,7 +12,10 @@ headers_file="$(mktemp)"
 data_dir="$(mktemp -d)"
 trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file" "$headers_file"; rm -rf "$data_dir"' EXIT
 
-PORT="$port" DATA_DIR="$data_dir" API_KEYS="smoke-key" "$api_bin" >"$log" 2>&1 &
+PORT="$port" DATA_DIR="$data_dir" API_KEYS="smoke-key" \
+    PGHOST="${PGHOST:-}" PGPORT="${PGPORT:-}" PGUSER="${PGUSER:-}" \
+    PGPASSWORD="${PGPASSWORD:-}" PGDATABASE="${PGDATABASE:-}" \
+    "$api_bin" >"$log" 2>&1 &
 pid=$!
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do

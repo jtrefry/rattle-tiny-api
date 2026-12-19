@@ -1,0 +1,112 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! PostgreSQL store adapter.
+
+use std::sync::Mutex;
+
+use postgres::{bind_params, Client, Config};
+
+use crate::store::{valid_key, Store};
+
+/// Store that keeps note bodies in a `notes` table.
+pub struct PostgresStore {
+    client: Mutex<Client>,
+}
+
+impl PostgresStore {
+    /// Connect and create the notes table when it is missing.
+    pub fn connect(config: &Config) -> Result<PostgresStore, std::io::Error> {
+        let mut client = Client::connect(config).map_err(to_io)?;
+        client
+            .query(
+                "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, body TEXT NOT NULL)",
+            )
+            .map_err(to_io)?;
+        Ok(PostgresStore {
+            client: Mutex::new(client),
+        })
+    }
+}
+
+impl Store for PostgresStore {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error> {
+        if !valid_key(key) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid note id",
+            ));
+        }
+        let sql = bind_params("SELECT body FROM notes WHERE id = $1", &[key]);
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        let rows = client.query(&sql).map_err(to_io)?;
+        match rows.first() {
+            None => Ok(None),
+            Some(row) => match row.values.first() {
+                Some(Some(text)) => Ok(Some(text.as_bytes().to_vec())),
+                _ => Ok(None),
+            },
+        }
+    }
+
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error> {
+        if !valid_key(key) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid note id",
+            ));
+        }
+        let body = String::from_utf8(value.to_vec()).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "note body must be utf-8")
+        })?;
+        let sql = bind_params(
+            "INSERT INTO notes (id, body) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body",
+            &[key, &body],
+        );
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        client.query(&sql).map_err(to_io)?;
+        Ok(())
+    }
+}
+
+fn lock_error() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Other, "store lock failed")
+}
+
+fn to_io(error: postgres::Error) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Other, error.to_string())
+}
+
+/// Local test database settings.
+pub fn test_config() -> Config {
+    Config {
+        host: "127.0.0.1".to_string(),
+        port: 5432,
+        user: "tiny".to_string(),
+        password: "tiny".to_string(),
+        database: "tiny".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn postgres_store_round_trips() {
+        let store = PostgresStore::connect(&test_config()).unwrap();
+        store.put("pg-note-1", br#"{"text":"hi"}"#).unwrap();
+        assert_eq!(
+            store.get("pg-note-1").unwrap(),
+            Some(br#"{"text":"hi"}"#.to_vec())
+        );
+        assert_eq!(store.get("pg-missing").unwrap(), None);
+    }
+
+    #[test]
+    fn postgres_store_rejects_a_bad_key() {
+        let store = PostgresStore::connect(&test_config()).unwrap();
+        let error = store.put("../x", b"no").unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+}
