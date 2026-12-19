@@ -4,7 +4,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-6/11 goals complete (55%)
+7/11 goals complete (64%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
@@ -12,7 +12,7 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 - [x] 4. Request log and request ID
 - [x] 5. File system and a file-backed store
 - [x] 6. OpenAPI specification
-- [ ] 7. Bearer API keys on protected routes
+- [x] 7. Bearer API keys on protected routes
 - [ ] 8. Database
 - [ ] 9. Call other APIs over HTTP
 - [ ] 10. Graceful shutdown and readiness
@@ -98,8 +98,9 @@ Config comes from the environment:
 - `REQUEST_TIMEOUT_MS`, default `30000`
 - `GREETING`, default `hello`
 - `DATA_DIR`, default `data`
+- `API_KEYS`, comma-separated Bearer keys. Empty means `/notes` rejects every request.
 
-`PUT /notes/{id}` stores a JSON body. `GET /notes/{id}` returns it. Note ids use letters, digits, `-`, and `_`.
+`PUT /notes/{id}` stores a JSON body. `GET /notes/{id}` returns it. Note ids use letters, digits, `-`, and `_`. Those routes require `Authorization: Bearer <key>`.
 
 `GET /openapi.json` returns the OpenAPI 3.0 document for these routes.
 

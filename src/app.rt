@@ -42,6 +42,7 @@ pub fn router(config: &Config, store: Arc<dyn Store>) -> Router<AppState> {
     .get("/notes/{id}", WithStatePath(get_note))
     .put("/notes/{id}", WithStatePathJson(put_note))
     .get("/openapi.json", openapi_doc)
+    .require_bearer("/notes", config.api_keys.clone())
 }
 
 fn openapi_doc() -> Json<Value> {
@@ -106,8 +107,14 @@ mod tests {
     use super::*;
     use axum::IntoResponse;
 
+    fn test_config() -> Config {
+        let mut config = Config::new();
+        config.api_keys = vec!["test-key".to_string()];
+        config
+    }
+
     fn test_router() -> Router<AppState> {
-        router(&Config::new(), Arc::new(MemoryStore::new()))
+        router(&test_config(), Arc::new(MemoryStore::new()))
     }
 
     #[test]
@@ -148,13 +155,20 @@ mod tests {
     }
 
     #[test]
+    fn notes_reject_a_missing_bearer_key() {
+        let router = test_router();
+        let response = router.call(&request("GET", "/notes/n1", None));
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
     fn notes_round_trip_through_the_store() {
         let router = test_router();
-        let missing = router.call(&request("GET", "/notes/n1", None));
+        let missing = router.call(&auth_request("GET", "/notes/n1", None));
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-        let put = router.call(&request("PUT", "/notes/n1", Some(br#"{"text":"hi"}"#)));
+        let put = router.call(&auth_request("PUT", "/notes/n1", Some(br#"{"text":"hi"}"#)));
         assert_eq!(put.status(), StatusCode::OK);
-        let got = router.call(&request("GET", "/notes/n1", None));
+        let got = router.call(&auth_request("GET", "/notes/n1", None));
         assert_eq!(got.status(), StatusCode::OK);
         let body = String::from_utf8(got.body().to_vec()).unwrap();
         assert!(body.contains("\"text\""));
@@ -179,5 +193,11 @@ mod tests {
             axum::http::HeaderMap::new(),
             body.unwrap_or(&[]).to_vec(),
         )
+    }
+
+    fn auth_request(method: &str, target: &str, body: Option<&[u8]>) -> axum::http::Request {
+        let mut request = request(method, target, body);
+        request.set_header("Authorization", "Bearer test-key");
+        request
     }
 }
