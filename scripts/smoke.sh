@@ -91,4 +91,10 @@ if [[ "$get_body" != *'"text"'* ]]; then
     exit 1
 fi
 
+openapi="$(curl -fsS "http://127.0.0.1:${port}/openapi.json")"
+if [[ "$openapi" != *'"openapi"'* || "$openapi" != *'/health'* ]]; then
+    echo "openapi body was '$openapi'" >&2
+    exit 1
+fi
+
 echo "smoke ok"

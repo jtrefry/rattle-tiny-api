@@ -16,6 +16,7 @@ use axum::IntoResponse;
 
 use crate::config::Config;
 use crate::error::json_error;
+use crate::openapi;
 use crate::store::{valid_key, MemoryStore, Store};
 
 /// Shared process state.
@@ -40,6 +41,11 @@ pub fn router(config: &Config, store: Arc<dyn Store>) -> Router<AppState> {
     .post("/echo", WithJson(echo))
     .get("/notes/{id}", WithStatePath(get_note))
     .put("/notes/{id}", WithStatePathJson(put_note))
+    .get("/openapi.json", openapi_doc)
+}
+
+fn openapi_doc() -> Json<Value> {
+    Json(openapi::document())
 }
 
 /// Health route. Returns `ok` with status 200.
@@ -153,6 +159,16 @@ mod tests {
         let body = String::from_utf8(got.body().to_vec()).unwrap();
         assert!(body.contains("\"text\""));
         let _ = Json(Value::Null).into_response();
+    }
+
+    #[test]
+    fn openapi_lists_health() {
+        let router = test_router();
+        let response = router.call(&request("GET", "/openapi.json", None));
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = String::from_utf8(response.body().to_vec()).unwrap();
+        assert!(body.contains("\"openapi\""));
+        assert!(body.contains("/health"));
     }
 
     fn request(method: &str, target: &str, body: Option<&[u8]>) -> axum::http::Request {

@@ -13,6 +13,7 @@ mod config;
 mod error;
 mod file_store;
 mod listen;
+mod openapi;
 mod store;
 
 use std::net::TcpListener;
