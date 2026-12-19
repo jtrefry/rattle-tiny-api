@@ -3,18 +3,21 @@
 
 //! Rattle Tiny API.
 //!
-//! Build a [`Router`], attach routes, and start the server with [`serve`].
+//! Build a [`Router`], attach routes, and start the server with [`serve_with`].
 //! The process listens on `0.0.0.0` and `PORT`, default `8080`.
 
 #![dialect(Rust)]
 
 mod app;
+mod config;
+mod error;
 mod listen;
 
 use std::net::TcpListener;
 use std::process::ExitCode;
 
-use axum::serve;
+use axum::http::Limits;
+use axum::{serve, serve_with, ServeConfig};
 
 fn main() -> ExitCode {
     match run() {
@@ -27,10 +30,18 @@ fn main() -> ExitCode {
 }
 
 fn run() -> std::io::Result<()> {
-    let address = listen::address()?;
+    let config = config::Config::from_env()?;
+    let address = listen::address(config.port);
     let listener = TcpListener::bind(&address)?;
     eprintln!("listening on {address}");
-    serve(listener, app::router())
+    serve_with(listener, app::router(&config), serve_config(&config))
+}
+
+fn serve_config(config: &config::Config) -> ServeConfig {
+    ServeConfig {
+        limits: Limits::with_caps(config.max_header_bytes, config.max_body_bytes),
+        timeout: config.timeout,
+    }
 }
 
 #[cfg(test)]
@@ -46,7 +57,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            serve(listener, app::router()).unwrap();
+            serve(listener, app::router(&config::Config::new())).unwrap();
         });
         thread::sleep(Duration::from_millis(50));
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -64,7 +75,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
-            serve(listener, app::router()).unwrap();
+            serve(listener, app::router(&config::Config::new())).unwrap();
         });
         thread::sleep(Duration::from_millis(50));
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -75,5 +86,43 @@ mod tests {
         client.read_to_string(&mut body).unwrap();
         assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(body.ends_with("hello ada"));
+    }
+
+    #[test]
+    fn missing_route_returns_json_error() {
+        let body = exchange(
+            b"GET /missing HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        assert!(body.starts_with("HTTP/1.1 404 Not Found\r\n"));
+        assert!(body.contains("\"error\""));
+    }
+
+    #[test]
+    fn oversized_headers_return_413() {
+        let config = ServeConfig {
+            limits: Limits::with_caps(32, 1024),
+            timeout: Duration::from_secs(2),
+        };
+        let body = exchange(
+            b"GET /health HTTP/1.1\r\nHost: localhost\r\nX-Long: abcdefghijklmnopqrstuvwxyz\r\nConnection: close\r\n\r\n",
+            config,
+        );
+        assert!(body.starts_with("HTTP/1.1 413 Payload Too Large\r\n"));
+        assert!(body.contains("\"error\""));
+    }
+
+    fn exchange(request: &[u8], config: ServeConfig) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            serve_with(listener, app::router(&config::Config::new()), config).unwrap();
+        });
+        thread::sleep(Duration::from_millis(50));
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.write_all(request).unwrap();
+        let mut body = String::new();
+        client.read_to_string(&mut body).unwrap();
+        body
     }
 }

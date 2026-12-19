@@ -6,7 +6,9 @@ set -euo pipefail
 api_bin="${1:-tiny_api}"
 port="${PORT:-18080}"
 log="$(mktemp)"
-trap 'kill "$pid" 2>/dev/null || true; rm -f "$log"' EXIT
+missing_file="$(mktemp)"
+bad_json_file="$(mktemp)"
+trap 'kill "$pid" 2>/dev/null || true; rm -f "$log" "$missing_file" "$bad_json_file"' EXIT
 
 PORT="$port" "$api_bin" >"$log" 2>&1 &
 pid=$!
@@ -45,6 +47,20 @@ fi
 echo_body="$(curl -fsS -H "Content-Type: application/json" -d '{"msg":"hi"}' "http://127.0.0.1:${port}/echo")"
 if [[ "$echo_body" != *'"msg"'* ]]; then
     echo "echo body was '$echo_body'" >&2
+    exit 1
+fi
+
+missing_status="$(curl -sS -o "$missing_file" -w "%{http_code}" "http://127.0.0.1:${port}/missing")"
+missing_body="$(cat "$missing_file")"
+if [[ "$missing_status" != "404" || "$missing_body" != *'"error"'* ]]; then
+    echo "missing route was $missing_status '$missing_body'" >&2
+    exit 1
+fi
+
+bad_json_status="$(curl -sS -o "$bad_json_file" -w "%{http_code}" -H "Content-Type: application/json" -d '{' "http://127.0.0.1:${port}/echo")"
+bad_json_body="$(cat "$bad_json_file")"
+if [[ "$bad_json_status" != "400" || "$bad_json_body" != *'"error"'* ]]; then
+    echo "invalid JSON was $bad_json_status '$bad_json_body'" >&2
     exit 1
 fi
 

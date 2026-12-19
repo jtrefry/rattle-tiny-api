@@ -4,11 +4,11 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 
 ## Progress
 
-2/11 goals complete (18%)
+3/11 goals complete (27%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
-- [ ] 3. Config, structured errors, size limits, timeouts
+- [x] 3. Config, structured errors, size limits, timeouts
 - [ ] 4. Request log and request ID
 - [ ] 5. File system and a file-backed store
 - [ ] 6. OpenAPI specification
@@ -88,7 +88,15 @@ bazel build //:tiny_api
 ./bazel-bin/tiny_api
 ```
 
-The server listens on `0.0.0.0` and `PORT`, default `8080`. Health is `GET /health` and returns `200` with body `ok`.
+The server listens on `0.0.0.0` and `PORT`, default `8080`. Health is `GET /health` and returns `200` with body `ok`. Edge errors return JSON of the form `{"error":"..."}`.
+
+Config comes from the environment:
+
+- `PORT`, default `8080`
+- `MAX_HEADER_BYTES`, default `8192`
+- `MAX_BODY_BYTES`, default `1048576`
+- `REQUEST_TIMEOUT_MS`, default `30000`
+- `GREETING`, default `hello`
 
 ```
 curl -sS http://127.0.0.1:8080/health

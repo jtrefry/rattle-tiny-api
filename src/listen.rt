@@ -1,22 +1,11 @@
 // Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
-//! Listen address from `PORT`.
+//! Listen address from config.
 
-use std::env;
-
-/// Default port when `PORT` is unset.
-pub const DEFAULT_PORT: u16 = 8080;
-
-/// Bind address: `0.0.0.0` and `PORT`, or `8080`.
-pub fn address() -> Result<String, std::io::Error> {
-    let port = match env::var("PORT") {
-        Ok(value) if !value.is_empty() => value.parse::<u16>().map_err(|_| {
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "PORT must be a u16")
-        })?,
-        _ => DEFAULT_PORT,
-    };
-    Ok(format!("0.0.0.0:{port}"))
+/// Bind address: `0.0.0.0` and `port`.
+pub fn address(port: u16) -> String {
+    format!("0.0.0.0:{port}")
 }
 
 #[cfg(test)]
@@ -24,13 +13,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_port_is_8080() {
-        assert_eq!(DEFAULT_PORT, 8080);
-    }
-
-    #[test]
     fn address_uses_all_interfaces() {
-        let address = address().unwrap();
-        assert!(address.starts_with("0.0.0.0:"));
+        assert_eq!(address(8080), "0.0.0.0:8080");
     }
 }

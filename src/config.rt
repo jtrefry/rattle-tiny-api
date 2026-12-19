@@ -1,0 +1,155 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Process config from the environment.
+
+use std::env;
+use std::time::Duration;
+
+/// Default listen port when `PORT` is unset.
+pub const DEFAULT_PORT: u16 = 8080;
+/// Default header cap in bytes.
+pub const DEFAULT_MAX_HEADER_BYTES: usize = 8 * 1024;
+/// Default body cap in bytes.
+pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Default request timeout in milliseconds.
+pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+/// Default greeting prefix.
+pub const DEFAULT_GREETING: &str = "hello";
+
+/// Runtime settings for listen, limits, timeouts, and handlers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// TCP port.
+    pub port: u16,
+    /// Maximum request header bytes.
+    pub max_header_bytes: usize,
+    /// Maximum request body bytes.
+    pub max_body_bytes: usize,
+    /// Connection read and write timeout.
+    pub timeout: Duration,
+    /// Prefix used by the greet route.
+    pub greeting: String,
+}
+
+impl Config {
+    /// Defaults used when the matching env vars are unset.
+    pub fn new() -> Config {
+        Config {
+            port: DEFAULT_PORT,
+            max_header_bytes: DEFAULT_MAX_HEADER_BYTES,
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
+            greeting: DEFAULT_GREETING.to_string(),
+        }
+    }
+
+    /// Load config from `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
+    /// `REQUEST_TIMEOUT_MS`, and `GREETING`.
+    pub fn from_env() -> Result<Config, std::io::Error> {
+        from_values(
+            env::var("PORT").ok(),
+            env::var("MAX_HEADER_BYTES").ok(),
+            env::var("MAX_BODY_BYTES").ok(),
+            env::var("REQUEST_TIMEOUT_MS").ok(),
+            env::var("GREETING").ok(),
+        )
+    }
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config::new()
+    }
+}
+
+/// Parse optional env values. Empty strings keep the default.
+pub fn from_values(
+    port: Option<String>,
+    max_header_bytes: Option<String>,
+    max_body_bytes: Option<String>,
+    timeout_ms: Option<String>,
+    greeting: Option<String>,
+) -> Result<Config, std::io::Error> {
+    let mut config = Config::new();
+    if let Some(value) = nonempty(port) {
+        config.port = parse_u16("PORT", &value)?;
+    }
+    if let Some(value) = nonempty(max_header_bytes) {
+        config.max_header_bytes = parse_usize("MAX_HEADER_BYTES", &value)?;
+    }
+    if let Some(value) = nonempty(max_body_bytes) {
+        config.max_body_bytes = parse_usize("MAX_BODY_BYTES", &value)?;
+    }
+    if let Some(value) = nonempty(timeout_ms) {
+        config.timeout = Duration::from_millis(parse_u64("REQUEST_TIMEOUT_MS", &value)?);
+    }
+    if let Some(value) = nonempty(greeting) {
+        config.greeting = value;
+    }
+    Ok(config)
+}
+
+fn nonempty(value: Option<String>) -> Option<String> {
+    match value {
+        Some(text) if !text.is_empty() => Some(text),
+        _ => None,
+    }
+}
+
+fn parse_u16(name: &str, value: &str) -> Result<u16, std::io::Error> {
+    value.parse::<u16>().map_err(|_| invalid(name, "u16"))
+}
+
+fn parse_u64(name: &str, value: &str) -> Result<u64, std::io::Error> {
+    value.parse::<u64>().map_err(|_| invalid(name, "u64"))
+}
+
+fn parse_usize(name: &str, value: &str) -> Result<usize, std::io::Error> {
+    value.parse::<usize>().map_err(|_| invalid(name, "usize"))
+}
+
+fn invalid(name: &str, kind: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        format!("{name} must be a {kind}"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_first_slice() {
+        let config = Config::new();
+        assert_eq!(config.port, 8080);
+        assert_eq!(config.max_header_bytes, 8192);
+        assert_eq!(config.max_body_bytes, 1024 * 1024);
+        assert_eq!(config.timeout, Duration::from_millis(30_000));
+        assert_eq!(config.greeting, "hello");
+    }
+
+    #[test]
+    fn from_values_reads_overrides() {
+        let config = from_values(
+            Some("9090".to_string()),
+            Some("128".to_string()),
+            Some("256".to_string()),
+            Some("1500".to_string()),
+            Some("hi".to_string()),
+        )
+        .unwrap();
+        assert_eq!(config.port, 9090);
+        assert_eq!(config.max_header_bytes, 128);
+        assert_eq!(config.max_body_bytes, 256);
+        assert_eq!(config.timeout, Duration::from_millis(1500));
+        assert_eq!(config.greeting, "hi");
+    }
+
+    #[test]
+    fn from_values_rejects_a_bad_port() {
+        let error = from_values(Some("nope".to_string()), None, None, None, None).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+}
