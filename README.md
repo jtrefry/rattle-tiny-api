@@ -154,11 +154,7 @@ cp bazel-bin/tiny_api tiny_api
 docker build --platform linux/amd64 -t tiny-api .
 ```
 
-Cloud Run terminates HTTPS and forwards HTTP to the container. The process listens on `0.0.0.0` and `PORT`. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral. A live revision is at `https://rattle-tiny-api-558384276158.us-central1.run.app`.
-
-```
-curl -sS https://rattle-tiny-api-558384276158.us-central1.run.app/health
-```
+Cloud Run terminates HTTPS and forwards HTTP to the container. The process listens on `0.0.0.0` and `PORT`. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral.
 
 ## CI
 
