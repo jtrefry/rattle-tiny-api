@@ -195,7 +195,7 @@ The image runs as an unprivileged user. Cloud Run terminates HTTPS and forwards 
 
 GitHub Actions runs `bazel test //:tiny_api_test` on `ubuntu-24.04`, with a read-only token.
 
-The job checks out Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, installs the prebuilt compiler from the [`rattle-3237c14`](https://github.com/jtrefry/rattle-tiny-api/releases/tag/rattle-3237c14) release, and checks SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Sibling library clones come from GitHub. If a hosted runner runs out of memory or disk, move the job to a self-hosted runner on the build VM.
+The job checks out Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, installs the prebuilt compiler from the [`rattle-3237c14`](https://github.com/jtrefry/rattle-tiny-api/releases/tag/rattle-3237c14) release, and checks SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Sibling library clones come from GitHub, each pinned to a commit on its `main` branch. A change that needs a newer library bumps that library's `ref` in `.github/workflows/test.yml`. If a hosted runner runs out of memory or disk, move the job to a self-hosted runner on the build VM.
 
 ## Docs
 
