@@ -184,6 +184,7 @@ CI uses a prebuilt compiler. Bootstrap takes hours and wants 32 GiB. A public `u
 - Job: `bazel test` for the crate, including `rattle_test`
 - Cache Bazel and the standard library proofs
 - Pin any unofficial setup action by commit, and check the compiler hash
+- Pin each library checkout to a commit on its `main` branch
 - If a hosted runner runs out of memory or disk, move the job to a self-hosted runner on `rattle-build`
 
 Document the workflow in the README when CI lands.
