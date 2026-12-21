@@ -69,6 +69,7 @@ Align each library name with the Axum crate that guides it. Prefix with `rattle-
 - `rattle-axum` follows `axum`
 - `rattle-json` follows `serde_json`. The name skips `serde` because this crate is JSON, and Rattle has no serde derives
 - `rattle-postgres` has no Axum crate. Name it for the database it speaks
+- `rattle-crypto` follows RustCrypto's `sha2`, `hmac`, and `pbkdf2`, which it ports
 
 Jobs for `tokio`, `tower`, `tower-http`, `reqwest`, `ports`, and `store` live in `std`, `rattle-axum`, `rattle-http`, or the app.
 
@@ -86,6 +87,7 @@ parent/
   rattle-axum
   rattle-json
   rattle-postgres
+  rattle-crypto
 ```
 
 `rattle-tiny-api` is the framework library. Its modules are config, errors, ports, store adapters, OpenAPI helpers, and `run`. It holds no routes of its own.
@@ -136,6 +138,14 @@ PostgreSQL client over TCP: connect, simple query, parameters, rows.
 - Goal: 8 (connect to a database)
 - Cloud Run can reach Cloud SQL over private TCP. SQLite is a poor fit on Cloud Run’s ephemeral disk.
 - Rattle’s postgresql folder is a UTF-8 automaton, so this crate is written from the wire protocol.
+- Depends on: `rattle-crypto` for SCRAM-SHA-256
+
+### 5. `rattle-crypto`
+
+SHA-256, HMAC-SHA-256, PBKDF2-HMAC-SHA-256, constant-time comparison, and wiping, ported from RustCrypto and tested against NIST and RFC vectors.
+
+- Used by: `rattle-postgres` for SCRAM sign-in, `rattle-axum` for Bearer key checks
+- Holds only primitives those libraries use. Every change needs a test that fails without it.
 
 ## Stays in `rattle-tiny-api`
 

@@ -2,7 +2,7 @@
 
 A small, generic framework for building HTTP APIs in [Rattle](https://github.com/anthropics/rattle). Axum is the guide for the shape: routes, handlers, extractors, and a `serve` entry point.
 
-The framework bundles what every API needs on top of `rattle-axum`, `rattle-http`, `rattle-json`, and `rattle-postgres`: config, JSON errors, size limits and timeouts, request IDs and logs, a store port with file and PostgreSQL adapters, OpenAPI, Bearer API keys, an outbound HTTP client, readiness and graceful shutdown, and Cloud Run packaging. An API project depends on this repo and adds only its own routes and records.
+The framework bundles what every API needs on top of `rattle-axum`, `rattle-http`, `rattle-json`, `rattle-postgres`, and `rattle-crypto`: config, JSON errors, size limits and timeouts, request IDs and logs, a store port with file and PostgreSQL adapters, OpenAPI, Bearer API keys, an outbound HTTP client, readiness and graceful shutdown, and Cloud Run packaging. An API project depends on this repo and adds only its own routes and records.
 
 This repo holds no app-specific code and no sample app. It builds a Bazel library, `@rattle_tiny_api//:tiny_api`. Apps such as Rattle Trail keep their own routes and records in their own repos.
 
@@ -39,13 +39,16 @@ flowchart TB
     http[rattle-http]
     json[rattle-json]
     postgres[rattle-postgres]
+    crypto[rattle-crypto]
     client --> cloudRun --> app --> tiny
     tiny --> axum
     tiny --> json
     tiny --> postgres
     axum --> http
+    axum --> crypto
+    postgres --> crypto
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,tiny,axum,http,json,postgres box
+    class client,cloudRun,app,tiny,axum,http,json,postgres,crypto box
 ```
 
 An API speaks HTTP. Cloud Run terminates HTTPS. Set `PGHOST` to use the PostgreSQL store.
@@ -57,7 +60,7 @@ This code is not ready for production use.
 - [Rattle](https://github.com/anthropics/rattle) is a research preview. Anthropic states that it is not maintained, not security audited, and should not be used for production.
 - Rattle targets x86-64 Linux only. The compiler, standard library, and proofs are incomplete.
 - Builds that skip proofs (`--unproved`) carry no safety or correctness guarantees.
-- APIs built on this framework speak HTTP only. Rattle has no TLS. Clients can still use HTTPS: Cloud Run accepts the HTTPS request, forwards HTTP to the app, and returns the API’s reply to the client as HTTPS. An API cannot open HTTPS connections to other APIs, and the PostgreSQL client cannot use TLS. Keep the database on loopback or a private network. Cleartext password auth is refused unless `allow_cleartext` is set.
+- APIs built on this framework speak HTTP only. Rattle has no TLS. Clients can still use HTTPS: Cloud Run accepts the HTTPS request, forwards HTTP to the app, and returns the API’s reply to the client as HTTPS. An API cannot open HTTPS connections to other APIs, and the PostgreSQL client cannot use TLS. Keep the database on loopback or a private network. The client only accepts a login once the server proves it knows the password with a SCRAM-SHA-256 signature. Cleartext and MD5 password auth are refused, and so is a server that skips the proof.
 - Auth, request limits, and logging will be first versions. They are not a security review.
 
 Treat this repository as a learning project.
@@ -166,6 +169,7 @@ git clone https://github.com/jtrefry/rattle-http.git
 git clone https://github.com/jtrefry/rattle-axum.git
 git clone https://github.com/jtrefry/rattle-json.git
 git clone https://github.com/jtrefry/rattle-postgres.git
+git clone https://github.com/jtrefry/rattle-crypto.git
 ```
 
 On the VM those folders live under `/home/j`.
