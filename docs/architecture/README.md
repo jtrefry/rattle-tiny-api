@@ -1,6 +1,6 @@
 # Architecture
 
-Rattle Tiny API is an HTTP service. Cloud Run terminates HTTPS.
+Rattle Tiny API is a generic framework for HTTP APIs, built as a Bazel library. It holds no app or sample routes. Each API lives in its own repo and depends on it. Cloud Run terminates HTTPS.
 
 This folder records the system layout, the library split, and the coding patterns. The patterns follow Axum: `Router`, handlers, extractors, `State`, and `serve`.
 
@@ -12,23 +12,24 @@ Diagrams use Mermaid. Leave the theme unset. Use `fill:none`, stroke only, and n
 flowchart TB
     client[Client]
     cloudRun[Cloud Run]
-    app[rattle-tiny-api]
+    app[Your API]
+    tiny[rattle-tiny-api]
     axum[rattle-axum]
     http[rattle-http]
     json[rattle-json]
     postgres[rattle-postgres]
     db[PostgreSQL]
-    client --> cloudRun --> app
-    app --> axum
-    app --> json
-    app --> postgres
+    client --> cloudRun --> app --> tiny
+    tiny --> axum
+    tiny --> json
+    tiny --> postgres
     axum --> http
     postgres --> db
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,axum,http,json,postgres,db box
+    class client,cloudRun,app,tiny,axum,http,json,postgres,db box
 ```
 
-The app uses `rattle-http`, `rattle-json`, `rattle-axum`, and `rattle-postgres`. Notes use the file store unless `PGHOST` is set.
+The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, and `rattle-postgres`. An API's store is the file store unless `PGHOST` is set.
 
 ## Libraries
 
@@ -47,7 +48,7 @@ flowchart TB
     class app,axum,http,json,postgres box
 ```
 
-Each library is its own repository. The app depends on them. Libraries depend downward.
+Each library is its own repository. The framework depends on them. Libraries depend downward.
 
 ## Request path
 
@@ -83,7 +84,7 @@ flowchart LR
     class httpAdapter,handler,port,store,outbound box
 ```
 
-Handlers depend on ports. Adapters implement those ports. Ports live in this app. Reusable adapters live in the library repos. The file adapter lives in this app.
+Handlers depend on ports. Adapters implement those ports. Ports live in this framework, along with the file and PostgreSQL store adapters. Protocol adapters live in the library repos.
 
 ## Tests
 
@@ -91,13 +92,12 @@ Handlers depend on ports. Adapters implement those ports. Ports live in this app
 flowchart TB
     unit[Unit tests]
     integration[Integration tests]
-    smoke[Smoke script]
-    unit --> integration --> smoke
+    unit --> integration
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class unit,integration,smoke box
+    class unit,integration box
 ```
 
-Unit tests cover parse, routing, and handlers. Integration tests start the server and check responses. The smoke script hits the built binary.
+Unit tests cover parse, routing, and handlers. Integration tests start a server on a free port and check responses.
 
 ## Local clones
 

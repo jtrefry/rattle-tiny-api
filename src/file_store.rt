@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use crate::store::{valid_key, Store};
 
-/// Store that writes one file per note under `root`.
+/// Store that writes one file per key under `root`.
 pub struct FileStore {
     root: PathBuf,
     lock: Mutex<()>,
@@ -30,7 +30,7 @@ impl FileStore {
         if !valid_key(key) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "invalid note id",
+                "invalid key",
             ));
         }
         Ok(self.root.join(key))
@@ -86,9 +86,9 @@ mod tests {
     fn file_store_round_trips() {
         let root = temp_root();
         let store = FileStore::open(&root).unwrap();
-        store.put("note1", br#"{"text":"hi"}"#).unwrap();
+        store.put("item1", br#"{"text":"hi"}"#).unwrap();
         assert_eq!(
-            store.get("note1").unwrap(),
+            store.get("item1").unwrap(),
             Some(br#"{"text":"hi"}"#.to_vec())
         );
         assert_eq!(store.get("missing").unwrap(), None);

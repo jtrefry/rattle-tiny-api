@@ -79,15 +79,16 @@ The four libraries are separate GitHub repos. Sibling clones in one parent folde
 Each repo is its own Bazel module. The app and `rattle-axum` depend on sibling paths during development. Allow an env var or documented override if a clone lives elsewhere. When a library has a tag, consumers can later point Bazel at that git revision.
 
 ```
-/home/j/rattle/rattle          compiler and std
-/home/j/rattle-tiny-api        app, ports, file adapter, docs
-/home/j/rattle-http
-/home/j/rattle-axum
-/home/j/rattle-json
-/home/j/rattle-postgres
+parent/
+  rattle/rattle          compiler and std
+  rattle-tiny-api        framework library, ports, store adapters, docs
+  rattle-http
+  rattle-axum
+  rattle-json
+  rattle-postgres
 ```
 
-`rattle-tiny-api` stays the app repo. Local modules inside the app are routes, config, ports, and the file adapter.
+`rattle-tiny-api` is the framework library. Its modules are config, errors, ports, store adapters, OpenAPI helpers, and `run`. It holds no routes of its own.
 
 Rattle builds with Bazel. Each library can version and ship on its own. On the VM, `MODULE.bazel` uses `local_path_override` for `rattle` and for each sibling library.
 

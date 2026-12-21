@@ -1,6 +1,6 @@
 # Patterns
 
-Follow Axum. Use SOLID inside that shape. Keep ports in this app and adapters in the library repos.
+Follow Axum. Use SOLID inside that shape. Keep ports in this framework and protocol adapters in the library repos.
 
 ## Axum shape
 
@@ -20,16 +20,16 @@ Use the same names as Axum when the Rattle API can match them.
 - Open/closed: add a route, extractor, or middleware. Leave `serve` closed.
 - Liskov substitution: any handler or extractor that meets the trait can stand in for another.
 - Interface segregation: small traits such as extract-from-request and convert-to-response.
-- Dependency inversion: handlers take `State` and traits. The app wires the file store, and later Postgres, at startup.
+- Dependency inversion: handlers take `State` and traits. An API picks the file or PostgreSQL store at startup with `open_store`.
 
 ## Ports and adapters
 
-A port is a trait this app owns, such as a store or a clock.
+A port is a trait this framework owns, such as a store or a clock.
 
 An adapter is the code that talks to HTTP, JSON, files, or PostgreSQL.
 
-- Ports stay in this app.
-- The file adapter stays in this app.
+- Ports stay in this framework.
+- The file and PostgreSQL store adapters stay in this framework.
 - `rattle-http` is the HTTP adapter library: server parse and write, plus the outbound client.
 - `rattle-axum` is the HTTP driving adapter: `serve`, router, handlers.
 - `rattle-postgres` is the database adapter library.
@@ -75,7 +75,6 @@ When goal 7 lands, auth fails closed. Missing or bad Bearer keys get `401`.
 - Unit tests: `#[test]` functions, `#[cfg(test)]` modules, run with `rattle_test` in `BUILD.bazel`.
 - IO tests: a `#[test]` with `io` clauses can open files or sockets.
 - Integration tests: start the server on a free port, send a request, check the response, then stop.
-- Smoke script: `scripts/smoke.sh` against the built binary.
 
 Every public function gets a unit test. Every served route gets an integration test. A change is done when `bazel test` passes.
 

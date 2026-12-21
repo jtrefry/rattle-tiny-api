@@ -1,0 +1,211 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Rattle Tiny API: a small framework for HTTP APIs in Rattle.
+//!
+//! An API project builds an `axum::Router` with its own routes, then calls
+//! [`run`]. The framework supplies config from the environment, JSON errors,
+//! size limits and timeouts, request IDs and logs, a key-value [`Store`] port
+//! with file and PostgreSQL adapters, an outbound [`HttpClient`] port, OpenAPI
+//! helpers, health and readiness handlers, and graceful shutdown on `SIGINT`
+//! and `SIGTERM`.
+
+#![dialect(Rust)]
+
+pub mod config;
+pub mod error;
+pub mod file_store;
+pub mod http_adapter;
+pub mod http_client;
+pub mod listen;
+pub mod openapi;
+pub mod postgres_store;
+pub mod store;
+
+pub use axum;
+pub use config::Config;
+pub use error::json_error;
+pub use file_store::FileStore;
+pub use http_adapter::HttpAdapter;
+pub use http_client::{HttpClient, HttpReply, MemoryHttp};
+pub use postgres_store::PostgresStore;
+pub use store::{valid_key, MemoryStore, Store};
+
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+
+use axum::http::{Limits, Response, StatusCode};
+use axum::{serve_until_with, Router, ServeConfig};
+
+/// Health handler. Returns `ok` with status 200.
+pub fn health() -> &'static str {
+    "ok"
+}
+
+/// Readiness response for `store`: `200 ok`, or a JSON `503` when the store
+/// cannot serve reads and writes.
+pub fn ready_response(store: &dyn Store) -> Response {
+    match store.ready() {
+        Ok(()) => Response::new(StatusCode::OK, b"ok"),
+        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "store is not ready"),
+    }
+}
+
+/// Open the store `config` selects: PostgreSQL when `PGHOST` is set, otherwise
+/// files under `DATA_DIR`. `table` names the PostgreSQL table for this API.
+pub fn open_store(config: &Config, table: &str) -> std::io::Result<Arc<dyn Store>> {
+    match config.postgres() {
+        Some(pg) => Ok(Arc::new(PostgresStore::connect(pg?, table)?)),
+        None => Ok(Arc::new(FileStore::open(&config.data_dir)?)),
+    }
+}
+
+/// Outbound HTTP client with the process limits and timeout.
+pub fn http_client(config: &Config) -> Arc<dyn HttpClient> {
+    Arc::new(HttpAdapter::new(limits(config), config.timeout))
+}
+
+/// Serve settings from `config`.
+pub fn serve_config(config: &Config) -> ServeConfig {
+    let mut serve = ServeConfig::new();
+    serve.limits = limits(config);
+    serve.timeout = config.timeout;
+    serve.max_connections = config.max_connections;
+    serve
+}
+
+/// Listen on `0.0.0.0` and `config.port`, serve `router`, and return after
+/// `SIGINT` or `SIGTERM` once open connections finish or time out.
+pub fn run<S>(config: &Config, router: Router<S>) -> std::io::Result<()>
+where
+    S: Send + Sync + 'static,
+{
+    let signals = std::signal::Signals::new(&[
+        std::signal::Signal::Interrupt,
+        std::signal::Signal::Terminate,
+    ])?;
+    let address = listen::address(config.port);
+    let listener = TcpListener::bind(&address)?;
+    eprintln!("listening on {address}");
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_flag = Arc::clone(&stop);
+    thread::spawn(move || {
+        let _ = signals.wait();
+        stop_flag.store(true, Ordering::SeqCst);
+    });
+    serve_until_with(listener, router, stop, serve_config(config))
+}
+
+fn limits(config: &Config) -> Limits {
+    Limits::with_caps(config.max_header_bytes, config.max_body_bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{serve_with, State, WithState};
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    #[derive(Clone)]
+    struct TestState {
+        store: Arc<dyn Store>,
+    }
+
+    fn ready(State(state): State<TestState>) -> Response {
+        ready_response(state.store.as_ref())
+    }
+
+    fn test_router() -> Router<TestState> {
+        Router::from_state(TestState {
+            store: Arc::new(MemoryStore::new()),
+        })
+        .get("/health", health)
+        .get("/ready", WithState(ready))
+        .get("/private", health)
+        .require_bearer("/private", vec!["test-key".to_string()])
+    }
+
+    fn exchange(request: &[u8], config: ServeConfig) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            serve_with(listener, test_router(), config).unwrap();
+        });
+        thread::sleep(Duration::from_millis(50));
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.write_all(request).unwrap();
+        let mut body = String::new();
+        client.read_to_string(&mut body).unwrap();
+        body
+    }
+
+    #[test]
+    fn health_returns_ok_with_a_request_id() {
+        let body = exchange(
+            b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(body.to_ascii_lowercase().contains("x-request-id:"));
+        assert!(body.ends_with("ok"));
+    }
+
+    #[test]
+    fn ready_reports_the_store() {
+        let body = exchange(
+            b"GET /ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        assert!(body.starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    #[test]
+    fn protected_route_rejects_missing_and_doubled_slash_requests() {
+        let missing = exchange(
+            b"GET /private HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        assert!(missing.starts_with("HTTP/1.1 401 Unauthorized\r\n"));
+        let doubled = exchange(
+            b"GET //private HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        assert!(doubled.starts_with("HTTP/1.1 401 Unauthorized\r\n"));
+    }
+
+    #[test]
+    fn missing_route_returns_json_error() {
+        let body = exchange(
+            b"GET /missing HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        assert!(body.starts_with("HTTP/1.1 404 Not Found\r\n"));
+        assert!(body.contains("\"error\""));
+    }
+
+    #[test]
+    fn oversized_headers_return_413() {
+        let mut config = ServeConfig::new();
+        config.limits = Limits::with_caps(32, 1024);
+        config.timeout = Duration::from_secs(2);
+        let body = exchange(
+            b"GET /health HTTP/1.1\r\nHost: localhost\r\nX-Long: abcdefghijklmnopqrstuvwxyz\r\nConnection: close\r\n\r\n",
+            config,
+        );
+        assert!(body.starts_with("HTTP/1.1 413 Payload Too Large\r\n"));
+        assert!(body.contains("\"error\""));
+    }
+
+    #[test]
+    fn serve_config_copies_limits_and_connection_cap() {
+        let mut config = Config::new();
+        config.max_connections = 7;
+        let serve = serve_config(&config);
+        assert_eq!(serve.max_connections, 7);
+        assert_eq!(serve.timeout, config.timeout);
+    }
+}

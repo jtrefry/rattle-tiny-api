@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -100,11 +103,3 @@ jobs:
 
       - name: Test
         run: bazel test //:tiny_api_test --test_output=errors
-
-      - name: Smoke
-        run: |
-          bazel build //:tiny_api
-          chmod +x scripts/smoke.sh
-          ./scripts/smoke.sh bazel-bin/tiny_api
-          PGHOST=127.0.0.1 PGUSER=tiny PGPASSWORD=tiny PGDATABASE=tiny \
-            ./scripts/smoke.sh bazel-bin/tiny_api

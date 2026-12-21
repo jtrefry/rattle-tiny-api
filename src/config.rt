@@ -14,20 +14,14 @@ pub const DEFAULT_MAX_HEADER_BYTES: usize = 8 * 1024;
 pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Default request timeout in milliseconds.
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
-/// Default greeting prefix.
-pub const DEFAULT_GREETING: &str = "hello";
+/// Default cap on open connections.
+pub const DEFAULT_MAX_CONNECTIONS: usize = 256;
 /// Default directory for the file store.
 pub const DEFAULT_DATA_DIR: &str = "data";
 /// Default PostgreSQL port when `PGPORT` is unset.
 pub const DEFAULT_PG_PORT: u16 = 5432;
-/// Default PostgreSQL role when `PGUSER` is unset.
-pub const DEFAULT_PG_USER: &str = "tiny";
-/// Default PostgreSQL password when `PGPASSWORD` is unset.
-pub const DEFAULT_PG_PASSWORD: &str = "tiny";
-/// Default PostgreSQL database when `PGDATABASE` is unset.
-pub const DEFAULT_PG_DATABASE: &str = "tiny";
 
-/// Runtime settings for listen, limits, timeouts, and handlers.
+/// Runtime settings for listen, limits, timeouts, auth, and storage.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     /// TCP port.
@@ -36,10 +30,10 @@ pub struct Config {
     pub max_header_bytes: usize,
     /// Maximum request body bytes.
     pub max_body_bytes: usize,
-    /// Connection read and write timeout.
+    /// Deadline for reading one request, and the idle wait between requests.
     pub timeout: Duration,
-    /// Prefix used by the greet route.
-    pub greeting: String,
+    /// Maximum open connections. Extra connections get `503`.
+    pub max_connections: usize,
     /// Directory for the file-backed store.
     pub data_dir: String,
     /// Bearer keys for protected routes. Empty means those routes reject every request.
@@ -48,14 +42,12 @@ pub struct Config {
     pub pg_host: Option<String>,
     /// PostgreSQL port.
     pub pg_port: u16,
-    /// PostgreSQL role.
-    pub pg_user: String,
-    /// PostgreSQL password.
-    pub pg_password: String,
-    /// PostgreSQL database name.
-    pub pg_database: String,
-    /// Absolute `http://` URL fetched by `/upstream`.
-    pub upstream_url: Option<String>,
+    /// PostgreSQL role. Required when `PGHOST` is set.
+    pub pg_user: Option<String>,
+    /// PostgreSQL password. Required when `PGHOST` is set.
+    pub pg_password: Option<String>,
+    /// PostgreSQL database name. Required when `PGHOST` is set.
+    pub pg_database: Option<String>,
 }
 
 impl Config {
@@ -66,43 +58,66 @@ impl Config {
             max_header_bytes: DEFAULT_MAX_HEADER_BYTES,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
-            greeting: DEFAULT_GREETING.to_string(),
+            max_connections: DEFAULT_MAX_CONNECTIONS,
             data_dir: DEFAULT_DATA_DIR.to_string(),
             api_keys: Vec::new(),
             pg_host: None,
             pg_port: DEFAULT_PG_PORT,
-            pg_user: DEFAULT_PG_USER.to_string(),
-            pg_password: DEFAULT_PG_PASSWORD.to_string(),
-            pg_database: DEFAULT_PG_DATABASE.to_string(),
-            upstream_url: None,
+            pg_user: None,
+            pg_password: None,
+            pg_database: None,
         }
     }
 
     /// Load config from `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
-    /// `REQUEST_TIMEOUT_MS`, `GREETING`, `DATA_DIR`, `API_KEYS`, `PGHOST`,
-    /// `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, and `UPSTREAM_URL`.
+    /// `REQUEST_TIMEOUT_MS`, `MAX_CONNECTIONS`, `DATA_DIR`, `API_KEYS`,
+    /// `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`.
     pub fn from_env() -> Result<Config, std::io::Error> {
+        let read = |name: &str| env::var(name).ok();
         let mut config = from_values(
-            env::var("PORT").ok(),
-            env::var("MAX_HEADER_BYTES").ok(),
-            env::var("MAX_BODY_BYTES").ok(),
-            env::var("REQUEST_TIMEOUT_MS").ok(),
-            env::var("GREETING").ok(),
-            env::var("DATA_DIR").ok(),
-            env::var("API_KEYS").ok(),
+            read("PORT"),
+            read("MAX_HEADER_BYTES"),
+            read("MAX_BODY_BYTES"),
+            read("REQUEST_TIMEOUT_MS"),
+            read("MAX_CONNECTIONS"),
+            read("DATA_DIR"),
+            read("API_KEYS"),
         )?;
         apply_pg(
             &mut config,
-            env::var("PGHOST").ok(),
-            env::var("PGPORT").ok(),
-            env::var("PGUSER").ok(),
-            env::var("PGPASSWORD").ok(),
-            env::var("PGDATABASE").ok(),
+            read("PGHOST"),
+            read("PGPORT"),
+            read("PGUSER"),
+            read("PGPASSWORD"),
+            read("PGDATABASE"),
         )?;
-        if let Some(value) = nonempty(env::var("UPSTREAM_URL").ok()) {
-            config.upstream_url = Some(value);
-        }
         Ok(config)
+    }
+
+    /// PostgreSQL settings when `PGHOST` is set. Role, password, and database
+    /// have no defaults, so a missing value is an error rather than a weak
+    /// built-in credential.
+    pub fn postgres(&self) -> Option<Result<postgres::Config, std::io::Error>> {
+        let host = self.pg_host.clone()?;
+        let need = |value: &Option<String>, name: &str| {
+            value.clone().ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("{name} is required when PGHOST is set"),
+                )
+            })
+        };
+        Some((|| -> Result<postgres::Config, std::io::Error> {
+            Ok(postgres::Config {
+                host,
+                port: self.pg_port,
+                user: need(&self.pg_user, "PGUSER")?,
+                password: need(&self.pg_password, "PGPASSWORD")?,
+                database: need(&self.pg_database, "PGDATABASE")?,
+                timeout: self.timeout,
+                allow_cleartext: false,
+            })
+        })())
     }
 }
 
@@ -118,25 +133,25 @@ pub fn from_values(
     max_header_bytes: Option<String>,
     max_body_bytes: Option<String>,
     timeout_ms: Option<String>,
-    greeting: Option<String>,
+    max_connections: Option<String>,
     data_dir: Option<String>,
     api_keys: Option<String>,
 ) -> Result<Config, std::io::Error> {
     let mut config = Config::new();
     if let Some(value) = nonempty(port) {
-        config.port = parse_u16("PORT", &value)?;
+        config.port = parse("PORT", &value)?;
     }
     if let Some(value) = nonempty(max_header_bytes) {
-        config.max_header_bytes = parse_usize("MAX_HEADER_BYTES", &value)?;
+        config.max_header_bytes = parse("MAX_HEADER_BYTES", &value)?;
     }
     if let Some(value) = nonempty(max_body_bytes) {
-        config.max_body_bytes = parse_usize("MAX_BODY_BYTES", &value)?;
+        config.max_body_bytes = parse("MAX_BODY_BYTES", &value)?;
     }
     if let Some(value) = nonempty(timeout_ms) {
-        config.timeout = Duration::from_millis(parse_u64("REQUEST_TIMEOUT_MS", &value)?);
+        config.timeout = Duration::from_millis(parse("REQUEST_TIMEOUT_MS", &value)?);
     }
-    if let Some(value) = nonempty(greeting) {
-        config.greeting = value;
+    if let Some(value) = nonempty(max_connections) {
+        config.max_connections = parse("MAX_CONNECTIONS", &value)?;
     }
     if let Some(value) = nonempty(data_dir) {
         config.data_dir = value;
@@ -156,21 +171,13 @@ pub fn apply_pg(
     password: Option<String>,
     database: Option<String>,
 ) -> Result<(), std::io::Error> {
-    if let Some(value) = nonempty(host) {
-        config.pg_host = Some(value);
-    }
+    config.pg_host = nonempty(host);
     if let Some(value) = nonempty(port) {
-        config.pg_port = parse_u16("PGPORT", &value)?;
+        config.pg_port = parse("PGPORT", &value)?;
     }
-    if let Some(value) = nonempty(user) {
-        config.pg_user = value;
-    }
-    if let Some(value) = nonempty(password) {
-        config.pg_password = value;
-    }
-    if let Some(value) = nonempty(database) {
-        config.pg_database = value;
-    }
+    config.pg_user = nonempty(user);
+    config.pg_password = nonempty(password);
+    config.pg_database = nonempty(database);
     Ok(())
 }
 
@@ -189,23 +196,13 @@ fn nonempty(value: Option<String>) -> Option<String> {
     }
 }
 
-fn parse_u16(name: &str, value: &str) -> Result<u16, std::io::Error> {
-    value.parse::<u16>().map_err(|_| invalid(name, "u16"))
-}
-
-fn parse_u64(name: &str, value: &str) -> Result<u64, std::io::Error> {
-    value.parse::<u64>().map_err(|_| invalid(name, "u64"))
-}
-
-fn parse_usize(name: &str, value: &str) -> Result<usize, std::io::Error> {
-    value.parse::<usize>().map_err(|_| invalid(name, "usize"))
-}
-
-fn invalid(name: &str, kind: &str) -> std::io::Error {
-    std::io::Error::new(
-        std::io::ErrorKind::InvalidInput,
-        format!("{name} must be a {kind}"),
-    )
+fn parse<T: std::str::FromStr>(name: &str, value: &str) -> Result<T, std::io::Error> {
+    value.parse::<T>().map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{name} must be a number"),
+        )
+    })
 }
 
 #[cfg(test)]
@@ -213,20 +210,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_match_the_first_slice() {
+    fn defaults_have_no_database_credentials() {
         let config = Config::new();
         assert_eq!(config.port, 8080);
         assert_eq!(config.max_header_bytes, 8192);
         assert_eq!(config.max_body_bytes, 1024 * 1024);
         assert_eq!(config.timeout, Duration::from_millis(30_000));
-        assert_eq!(config.greeting, "hello");
+        assert_eq!(config.max_connections, 256);
         assert_eq!(config.data_dir, "data");
         assert!(config.api_keys.is_empty());
         assert_eq!(config.pg_host, None);
-        assert_eq!(config.pg_port, 5432);
-        assert_eq!(config.pg_user, "tiny");
-        assert_eq!(config.pg_database, "tiny");
-        assert_eq!(config.upstream_url, None);
+        assert_eq!(config.pg_user, None);
+        assert_eq!(config.pg_password, None);
+        assert!(config.postgres().is_none());
     }
 
     #[test]
@@ -236,8 +232,8 @@ mod tests {
             Some("128".to_string()),
             Some("256".to_string()),
             Some("1500".to_string()),
-            Some("hi".to_string()),
-            Some("/tmp/notes".to_string()),
+            Some("12".to_string()),
+            Some("/tmp/store".to_string()),
             Some("alpha, beta".to_string()),
         )
         .unwrap();
@@ -245,8 +241,8 @@ mod tests {
         assert_eq!(config.max_header_bytes, 128);
         assert_eq!(config.max_body_bytes, 256);
         assert_eq!(config.timeout, Duration::from_millis(1500));
-        assert_eq!(config.greeting, "hi");
-        assert_eq!(config.data_dir, "/tmp/notes");
+        assert_eq!(config.max_connections, 12);
+        assert_eq!(config.data_dir, "/tmp/store");
         assert_eq!(config.api_keys, vec!["alpha".to_string(), "beta".to_string()]);
     }
 
@@ -258,21 +254,23 @@ mod tests {
     }
 
     #[test]
-    fn apply_pg_selects_the_database_store() {
+    fn postgres_needs_explicit_credentials() {
         let mut config = Config::new();
+        apply_pg(&mut config, Some("127.0.0.1".to_string()), None, None, None, None).unwrap();
+        assert!(config.postgres().unwrap().is_err());
         apply_pg(
             &mut config,
             Some("127.0.0.1".to_string()),
             Some("5433".to_string()),
-            Some("notes".to_string()),
+            Some("app".to_string()),
             Some("secret".to_string()),
-            Some("notes".to_string()),
+            Some("appdb".to_string()),
         )
         .unwrap();
-        assert_eq!(config.pg_host.as_deref(), Some("127.0.0.1"));
-        assert_eq!(config.pg_port, 5433);
-        assert_eq!(config.pg_user, "notes");
-        assert_eq!(config.pg_password, "secret");
-        assert_eq!(config.pg_database, "notes");
+        let pg = config.postgres().unwrap().unwrap();
+        assert_eq!(pg.port, 5433);
+        assert_eq!(pg.user, "app");
+        assert_eq!(pg.database, "appdb");
+        assert!(!pg.allow_cleartext);
     }
 }

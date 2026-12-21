@@ -1,10 +1,14 @@
 # Rattle Tiny API
 
-A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum is the guide for the shape: routes, handlers, extractors, and a `serve` entry point.
+A small, generic framework for building HTTP APIs in [Rattle](https://github.com/anthropics/rattle). Axum is the guide for the shape: routes, handlers, extractors, and a `serve` entry point.
+
+The framework bundles what every API needs on top of `rattle-axum`, `rattle-http`, `rattle-json`, and `rattle-postgres`: config, JSON errors, size limits and timeouts, request IDs and logs, a store port with file and PostgreSQL adapters, OpenAPI, Bearer API keys, an outbound HTTP client, readiness and graceful shutdown, and Cloud Run packaging. An API project depends on this repo and adds only its own routes and records.
+
+This repo holds no app-specific code and no sample app. It builds a Bazel library, `@rattle_tiny_api//:tiny_api`. Apps such as Rattle Trail keep their own routes and records in their own repos.
 
 ## Progress
 
-11/11 goals complete (100%)
+13/16 goals complete (81%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
@@ -17,6 +21,11 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 - [x] 9. Call other APIs over HTTP
 - [x] 10. Graceful shutdown and readiness
 - [x] 11. Host on Cloud Run with HTTPS
+- [x] 12. Export the framework as a library target other API repos depend on
+- [x] 13. Remove the sample app routes from the framework
+- [ ] 14. Add generic store operations: list and delete
+- [ ] 15. Document how to build a new API on the framework
+- [ ] 16. Tag a release that API repos can pin
 
 ## System
 
@@ -24,21 +33,22 @@ A small HTTP API written in [Rattle](https://github.com/anthropics/rattle). Axum
 flowchart TB
     client[Client]
     cloudRun[Cloud Run]
-    app[rattle-tiny-api]
+    app[Your API]
+    tiny[rattle-tiny-api]
     axum[rattle-axum]
     http[rattle-http]
     json[rattle-json]
     postgres[rattle-postgres]
-    client --> cloudRun --> app
-    app --> axum
-    app --> json
-    app --> postgres
+    client --> cloudRun --> app --> tiny
+    tiny --> axum
+    tiny --> json
+    tiny --> postgres
     axum --> http
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,axum,http,json,postgres box
+    class client,cloudRun,app,tiny,axum,http,json,postgres box
 ```
 
-The app speaks HTTP. Cloud Run terminates HTTPS. Set `PGHOST` to store notes in PostgreSQL.
+An API speaks HTTP. Cloud Run terminates HTTPS. Set `PGHOST` to use the PostgreSQL store.
 
 ## Security warning
 
@@ -47,7 +57,7 @@ This code is not ready for production use.
 - [Rattle](https://github.com/anthropics/rattle) is a research preview. Anthropic states that it is not maintained, not security audited, and should not be used for production.
 - Rattle targets x86-64 Linux only. The compiler, standard library, and proofs are incomplete.
 - Builds that skip proofs (`--unproved`) carry no safety or correctness guarantees.
-- This app speaks HTTP only. Rattle has no TLS. Clients can still use HTTPS: Cloud Run accepts the HTTPS request, forwards HTTP to the app, and returns the app’s reply to the client as HTTPS. The app cannot open HTTPS connections to other APIs.
+- APIs built on this framework speak HTTP only. Rattle has no TLS. Clients can still use HTTPS: Cloud Run accepts the HTTPS request, forwards HTTP to the app, and returns the API’s reply to the client as HTTPS. An API cannot open HTTPS connections to other APIs, and the PostgreSQL client cannot use TLS. Keep the database on loopback or a private network. Cleartext password auth is refused unless `allow_cleartext` is set.
 - Auth, request limits, and logging will be first versions. They are not a security review.
 
 Treat this repository as a learning project.
@@ -60,6 +70,7 @@ Standing rules for every change:
 - Keep dependencies minimal. Use Rattle and its standard library.
 - Favor efficiency and speed in the server, the handlers, and the build.
 - Make the code easy for an AI to extend.
+- Keep everything generic. App-specific routes, records, and rules belong in the app's repo.
 - Use clean, documented software patterns.
 
 Implement in this order:
@@ -75,53 +86,74 @@ Implement in this order:
 9. Call other APIs over HTTP. Outbound HTTPS is unavailable until TLS exists.
 10. Shut down gracefully and expose readiness.
 11. Host the API on GCP Cloud Run with HTTPS.
+12. Export the framework as a Bazel library target, so another API repo can depend on it instead of copying it.
+13. Remove the sample app routes, so the framework holds only generic code.
+14. Add `list` and `delete` to the store port and to the file, memory, and PostgreSQL adapters.
+15. Write a guide for building a new API on the framework: wiring config, a store, routes, auth, and OpenAPI.
+16. Tag a GitHub release that API repos can pin with Bazel.
 
 ## Approach
 
-Each change should leave a working server. On Cloud Run, clients use HTTPS. Cloud Run terminates TLS, forwards HTTP to the container, and sends the container’s HTTP reply back as HTTPS. The app itself reads and writes HTTP, including calls to other APIs. Notes use the file store by default. Set `PGHOST` to use PostgreSQL.
+Each change should leave a working framework other API repos can build on. On Cloud Run, clients use HTTPS. Cloud Run terminates TLS, forwards HTTP to the container, and sends the container’s HTTP reply back as HTTPS.
 
-## Run
+## Use
 
+Depend on `@rattle_tiny_api//:tiny_api` from the API's `BUILD.bazel`, build a router with the API's own routes, and call `tiny_api::run`:
+
+```rust
+use std::sync::Arc;
+use tiny_api::axum::{Router, State, WithState};
+use tiny_api::{health, open_store, ready_response, run, Config, Store};
+
+#[derive(Clone)]
+struct AppState {
+    store: Arc<dyn Store>,
+}
+
+fn ready(State(state): State<AppState>) -> tiny_api::axum::http::Response {
+    ready_response(state.store.as_ref())
+}
+
+fn main() -> std::io::Result<()> {
+    let config = Config::from_env()?;
+    let store = open_store(&config, "my_api")?;
+    let router = Router::from_state(AppState { store })
+        .get("/health", health)
+        .get("/ready", WithState(ready))
+        .require_bearer("/private", config.api_keys.clone());
+    run(&config, router)
+}
 ```
-bazel test //:tiny_api_test
-bazel build //:tiny_api
-./bazel-bin/tiny_api
-```
 
-The server listens on `0.0.0.0` and `PORT`, default `8080`. Health is `GET /health` and returns `200` with body `ok`. Readiness is `GET /ready` and returns `200` with body `ok` when the store is up. `SIGINT` and `SIGTERM` stop the accept loop. Edge errors return JSON of the form `{"error":"..."}`. Each response carries `x-request-id`. The server logs method, path, status, request ID, and duration on stderr.
+The framework provides:
+
+- `Config::from_env` for the settings below
+- `run`, which listens on `0.0.0.0` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
+- `Store`, a key-value port, with `FileStore`, `PostgresStore`, and `MemoryStore` for tests. `open_store` picks PostgreSQL when `PGHOST` is set. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
+- `HttpClient`, an outbound port, with `HttpAdapter` and `MemoryHttp` for tests
+- `health`, `ready_response`, and `json_error` for `{"error":"..."}` bodies
+- `openapi::document`, `openapi::health_paths`, and path and response helpers
+- Request IDs on `x-request-id`, a request log on stderr, Bearer keys per path prefix, size limits, a whole-request deadline, a connection cap, and HEAD on GET routes, all from `rattle-axum`
 
 Config comes from the environment:
 
 - `PORT`, default `8080`
 - `MAX_HEADER_BYTES`, default `8192`
 - `MAX_BODY_BYTES`, default `1048576`
-- `REQUEST_TIMEOUT_MS`, default `30000`
-- `GREETING`, default `hello`
+- `REQUEST_TIMEOUT_MS`, default `30000`. Deadline for reading one request, and the idle wait between keep-alive requests
+- `MAX_CONNECTIONS`, default `256`. Extra connections get `503`
 - `DATA_DIR`, default `data`
-- `API_KEYS`, comma-separated Bearer keys. Empty means `/notes` rejects every request.
-- `PGHOST`. When set, notes use PostgreSQL.
+- `API_KEYS`, comma-separated Bearer keys. Empty means protected routes reject every request
+- `PGHOST`. When set, the store uses PostgreSQL and `PGUSER`, `PGPASSWORD`, and `PGDATABASE` are required
 - `PGPORT`, default `5432`
-- `PGUSER`, default `tiny`
-- `PGPASSWORD`, default `tiny`
-- `PGDATABASE`, default `tiny`
-- `UPSTREAM_URL`. Absolute `http://` URL used by `/upstream`.
 
-`PUT /notes/{id}` stores a JSON body. `GET /notes/{id}` returns it. Note ids use letters, digits, `-`, and `_`. Those routes require `Authorization: Bearer <key>`.
-
-`GET /upstream` fetches `UPSTREAM_URL`. `POST /upstream` sends a JSON body to that URL. The app speaks HTTP, so the URL must use `http://`.
-
-`GET /openapi.json` returns the OpenAPI 3.0 document for these routes.
+## Test
 
 ```
-curl -sS http://127.0.0.1:8080/health
-./scripts/smoke.sh bazel-bin/tiny_api
+bazel test //:tiny_api_test
 ```
 
-A faster unproved build:
-
-```
-bazel build //:tiny_api_unproved
-```
+The PostgreSQL tests expect a local server with role `tiny`, password `tiny`, and database `tiny`. CI starts one. Those names are test-only. The framework has no default credentials.
 
 ## Local clones
 
@@ -146,19 +178,18 @@ Rattle has no official crate registry. Publish a library by tagging a GitHub rel
 
 ## Cloud Run
 
-Build the x86-64 Linux binary, copy it next to the Dockerfile, and build the image:
+Build the API's x86-64 Linux binary, copy it next to this repo's `Dockerfile`, and build the image:
 
 ```
-bazel build //:tiny_api
-cp bazel-bin/tiny_api tiny_api
-docker build --platform linux/amd64 -t tiny-api .
+cp bazel-bin/my_api my_api
+docker build --platform linux/amd64 --build-arg BINARY=my_api -t my-api .
 ```
 
-Cloud Run terminates HTTPS and forwards HTTP to the container. The process listens on `0.0.0.0` and `PORT`. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral.
+The image runs as an unprivileged user. Cloud Run terminates HTTPS and forwards HTTP to the container. The process listens on `0.0.0.0` and `PORT`. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral.
 
 ## CI
 
-GitHub Actions runs `bazel test //:tiny_api_test` and `scripts/smoke.sh` on `ubuntu-24.04`.
+GitHub Actions runs `bazel test //:tiny_api_test` on `ubuntu-24.04`, with a read-only token.
 
 The job checks out Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, installs the prebuilt compiler from the [`rattle-3237c14`](https://github.com/jtrefry/rattle-tiny-api/releases/tag/rattle-3237c14) release, and checks SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Sibling library clones come from GitHub. If a hosted runner runs out of memory or disk, move the job to a self-hosted runner on the build VM.
 
