@@ -1,14 +1,14 @@
 // Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
-//! Store port for note bodies.
+//! Key-value store port.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// Read and write note bodies by id.
+/// Read and write byte values by key.
 pub trait Store: Send + Sync {
-    /// Return the stored bytes, or `None` when the id is missing.
+    /// Return the stored bytes, or `None` when the key is missing.
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error>;
     /// Write `value` under `key`.
     fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error>;
@@ -16,7 +16,9 @@ pub trait Store: Send + Sync {
     fn ready(&self) -> Result<(), std::io::Error>;
 }
 
-/// True when `key` is a short file-safe id.
+/// True when `key` is 1 to 64 ASCII letters, digits, `-`, or `_`.
+/// Adapters use the key as a file name or a row id, so this rule also keeps
+/// path traversal out of the file store.
 pub fn valid_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 64
@@ -73,7 +75,7 @@ mod tests {
 
     #[test]
     fn valid_key_accepts_simple_ids() {
-        assert!(valid_key("note-1"));
+        assert!(valid_key("item-1"));
         assert!(!valid_key(""));
         assert!(!valid_key("../etc"));
         assert!(!valid_key("has space"));

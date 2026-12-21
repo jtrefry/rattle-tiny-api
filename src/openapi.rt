@@ -1,128 +1,67 @@
 // Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
-//! OpenAPI document for the Tiny API routes.
+//! Helpers for building an OpenAPI 3.0 document.
+//!
+//! An API lists its own paths, then passes them to [`document`]:
+//!
+//! ```ignore
+//! let mut paths = openapi::health_paths();
+//! paths.push(("/items/{id}", openapi::path_item_with_param("get", "Read an item", "id", openapi::json_response())));
+//! let doc = openapi::document("My API", "1.0.0", paths);
+//! ```
 
 use axum::json::Value;
 
-/// OpenAPI 3.0 document for the routes this process serves.
-pub fn document() -> Value {
+/// OpenAPI 3.0 document with `title`, `version`, and `paths`.
+pub fn document(title: &str, version: &str, paths: Vec<(&str, Value)>) -> Value {
     object(vec![
         ("openapi", string("3.0.3")),
-        (
-            "info",
-            object(vec![
-                ("title", string("Rattle Tiny API")),
-                ("version", string("0.9.0")),
-            ]),
-        ),
-        (
-            "paths",
-            object(vec![
-                ("/health", path_item("get", "Health check", text_response("ok"))),
-                ("/ready", path_item("get", "Readiness check", text_response("ok"))),
-                (
-                    "/hello/{name}",
-                    path_item_with_param(
-                        "get",
-                        "Greet a name from the path",
-                        "name",
-                        text_response("hello ada"),
-                    ),
-                ),
-                (
-                    "/search",
-                    path_item_with_query("get", "Echo the q query value", "q", text_response("rattle")),
-                ),
-                ("/greet", path_item("get", "Return the configured greeting", text_response("hello"))),
-                (
-                    "/echo",
-                    path_item_with_json("post", "Echo a JSON body", json_response()),
-                ),
-                (
-                    "/notes/{id}",
-                    notes_path(),
-                ),
-                (
-                    "/upstream",
-                    upstream_path(),
-                ),
-                (
-                    "/openapi.json",
-                    path_item("get", "OpenAPI document", json_response()),
-                ),
-            ]),
-        ),
+        ("info", object(vec![("title", string(title)), ("version", string(version))])),
+        ("paths", object(paths)),
     ])
 }
 
-fn upstream_path() -> Value {
-    object(vec![
-        (
-            "get",
-            operation("Fetch UPSTREAM_URL", None, None, text_response("from-upstream")),
-        ),
-        (
-            "post",
-            operation(
-                "Post JSON to UPSTREAM_URL",
-                None,
-                Some(json_body()),
-                text_response("from-upstream"),
-            ),
-        ),
-    ])
+/// Paths for the framework's `/health`, `/ready`, and `/openapi.json` routes.
+pub fn health_paths() -> Vec<(&'static str, Value)> {
+    vec![
+        ("/health", path_item("get", "Health check", text_response("ok"))),
+        ("/ready", path_item("get", "Readiness check", text_response("ok"))),
+        ("/openapi.json", path_item("get", "OpenAPI document", json_response())),
+    ]
 }
 
-fn notes_path() -> Value {
-    object(vec![
-        (
-            "get",
-            operation(
-                "Read a stored note",
-                Some(path_param("id")),
-                None,
-                json_response(),
-            ),
-        ),
-        (
-            "put",
-            operation(
-                "Store a note",
-                Some(path_param("id")),
-                Some(json_body()),
-                json_response(),
-            ),
-        ),
-    ])
-}
-
-fn path_item(method: &str, summary: &str, response: Value) -> Value {
+/// OpenAPI helper.
+pub fn path_item(method: &str, summary: &str, response: Value) -> Value {
     object(vec![(method, operation(summary, None, None, response))])
 }
 
-fn path_item_with_param(method: &str, summary: &str, name: &str, response: Value) -> Value {
+/// OpenAPI helper.
+pub fn path_item_with_param(method: &str, summary: &str, name: &str, response: Value) -> Value {
     object(vec![(
         method,
         operation(summary, Some(path_param(name)), None, response),
     )])
 }
 
-fn path_item_with_query(method: &str, summary: &str, name: &str, response: Value) -> Value {
+/// OpenAPI helper.
+pub fn path_item_with_query(method: &str, summary: &str, name: &str, response: Value) -> Value {
     object(vec![(
         method,
         operation(summary, Some(query_param(name)), None, response),
     )])
 }
 
-fn path_item_with_json(method: &str, summary: &str, response: Value) -> Value {
+/// OpenAPI helper.
+pub fn path_item_with_json(method: &str, summary: &str, response: Value) -> Value {
     object(vec![(
         method,
         operation(summary, None, Some(json_body()), response),
     )])
 }
 
-fn operation(summary: &str, parameter: Option<Value>, body: Option<Value>, response: Value) -> Value {
+/// OpenAPI helper.
+pub fn operation(summary: &str, parameter: Option<Value>, body: Option<Value>, response: Value) -> Value {
     let mut fields = vec![("summary", string(summary))];
     if let Some(parameter) = parameter {
         fields.push(("parameters", Value::Array(vec![parameter])));
@@ -137,7 +76,8 @@ fn operation(summary: &str, parameter: Option<Value>, body: Option<Value>, respo
     object(fields)
 }
 
-fn path_param(name: &str) -> Value {
+/// OpenAPI helper.
+pub fn path_param(name: &str) -> Value {
     object(vec![
         ("name", string(name)),
         ("in", string("path")),
@@ -146,7 +86,8 @@ fn path_param(name: &str) -> Value {
     ])
 }
 
-fn query_param(name: &str) -> Value {
+/// OpenAPI helper.
+pub fn query_param(name: &str) -> Value {
     object(vec![
         ("name", string(name)),
         ("in", string("query")),
@@ -155,7 +96,8 @@ fn query_param(name: &str) -> Value {
     ])
 }
 
-fn json_body() -> Value {
+/// OpenAPI helper.
+pub fn json_body() -> Value {
     object(vec![
         ("required", Value::Bool(true)),
         (
@@ -168,7 +110,8 @@ fn json_body() -> Value {
     ])
 }
 
-fn text_response(example: &str) -> Value {
+/// OpenAPI helper.
+pub fn text_response(example: &str) -> Value {
     object(vec![
         ("description", string("OK")),
         (
@@ -184,7 +127,8 @@ fn text_response(example: &str) -> Value {
     ])
 }
 
-fn json_response() -> Value {
+/// OpenAPI helper.
+pub fn json_response() -> Value {
     object(vec![
         ("description", string("OK")),
         (
@@ -197,7 +141,8 @@ fn json_response() -> Value {
     ])
 }
 
-fn error_response() -> Value {
+/// OpenAPI helper.
+pub fn error_response() -> Value {
     object(vec![
         ("description", string("Error")),
         (
@@ -228,14 +173,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn document_lists_health_and_notes() {
-        let doc = document();
+    fn document_holds_the_given_paths() {
+        let mut paths = health_paths();
+        paths.push(("/items/{id}", path_item_with_param("get", "Read", "id", json_response())));
+        let doc = document("Test API", "1.0.0", paths);
         assert_eq!(doc.get("openapi").and_then(Value::as_str), Some("3.0.3"));
+        let info = doc.get("info").unwrap();
+        assert_eq!(info.get("title").and_then(Value::as_str), Some("Test API"));
         let paths = doc.get("paths").unwrap();
         assert!(paths.get("/health").is_some());
         assert!(paths.get("/ready").is_some());
-        assert!(paths.get("/notes/{id}").is_some());
-        assert!(paths.get("/upstream").is_some());
-        assert!(paths.get("/openapi.json").is_some());
+        assert!(paths.get("/items/{id}").is_some());
     }
 }
