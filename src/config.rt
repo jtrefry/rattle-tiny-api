@@ -116,6 +116,7 @@ impl Config {
                 database: need(&self.pg_database, "PGDATABASE")?,
                 timeout: self.timeout,
                 allow_cleartext: false,
+                allow_md5: false,
             })
         })())
     }
@@ -272,5 +273,6 @@ mod tests {
         assert_eq!(pg.user, "app");
         assert_eq!(pg.database, "appdb");
         assert!(!pg.allow_cleartext);
+        assert!(!pg.allow_md5);
     }
 }

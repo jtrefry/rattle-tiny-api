@@ -29,7 +29,7 @@ flowchart TB
     class client,cloudRun,app,tiny,axum,http,json,postgres,db box
 ```
 
-The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, and `rattle-postgres`. An API's store is the file store unless `PGHOST` is set.
+The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, `rattle-postgres`, and `rattle-crypto`, which holds SHA-256, HMAC, PBKDF2, and constant-time comparison for the other two. An API's store is the file store unless `PGHOST` is set.
 
 ## Libraries
 
@@ -40,12 +40,15 @@ flowchart TB
     http[rattle-http]
     json[rattle-json]
     postgres[rattle-postgres]
+    crypto[rattle-crypto]
     app --> axum
     app --> json
     app --> postgres
     axum --> http
+    axum --> crypto
+    postgres --> crypto
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class app,axum,http,json,postgres box
+    class app,axum,http,json,postgres,crypto box
 ```
 
 Each library is its own repository. The framework depends on them. Libraries depend downward.
