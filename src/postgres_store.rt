@@ -5,7 +5,7 @@
 
 use std::sync::Mutex;
 
-use postgres::{bind_params, Client, Config};
+use postgres::{Client, Config};
 
 use crate::store::{valid_key, Store};
 
@@ -32,21 +32,23 @@ impl PostgresStore {
             "CREATE TABLE IF NOT EXISTS {} (id TEXT PRIMARY KEY, body TEXT NOT NULL)",
             store.table
         );
-        store.query(&create)?;
+        store.query(&create, &[])?;
         Ok(store)
     }
 
-    /// Run `sql`, opening a connection when there is none. A socket failure
-    /// drops the connection and retries once on a fresh one, so a database
-    /// restart does not leave the store broken for the life of the process.
-    fn query(&self, sql: &str) -> Result<Vec<postgres::Row>, std::io::Error> {
+    /// Run `sql` with `$1`, `$2`, ... bound to `params`, opening a connection
+    /// when there is none. The values travel apart from the SQL, so no key or
+    /// body can change the statement. A socket failure drops the connection
+    /// and retries once on a fresh one, so a database restart does not leave
+    /// the store broken for the life of the process.
+    fn query(&self, sql: &str, params: &[&str]) -> Result<Vec<postgres::Row>, std::io::Error> {
         let mut slot = self.client.lock().map_err(|_| lock_error())?;
         for attempt in 0..2 {
             if slot.is_none() {
                 *slot = Some(Client::connect(&self.config).map_err(to_io)?);
             }
             let client = slot.as_mut().ok_or_else(lock_error)?;
-            match client.query(sql) {
+            match client.query_params(sql, params) {
                 Ok(rows) => return Ok(rows),
                 Err(postgres::Error::Io(error)) => {
                     *slot = None;
@@ -66,8 +68,8 @@ impl Store for PostgresStore {
         if !valid_key(key) {
             return Err(invalid("invalid key"));
         }
-        let sql = bind_params(&format!("SELECT body FROM {} WHERE id = $1", self.table), &[key]);
-        let rows = self.query(&sql)?;
+        let sql = format!("SELECT body FROM {} WHERE id = $1", self.table);
+        let rows = self.query(&sql, &[key])?;
         Ok(rows
             .into_iter()
             .next()
@@ -80,19 +82,16 @@ impl Store for PostgresStore {
             return Err(invalid("invalid key"));
         }
         let body = std::str::from_utf8(value).map_err(|_| invalid("value must be UTF-8"))?;
-        let sql = bind_params(
-            &format!(
-                "INSERT INTO {} (id, body) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body",
-                self.table
-            ),
-            &[key, body],
+        let sql = format!(
+            "INSERT INTO {} (id, body) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body",
+            self.table
         );
-        self.query(&sql)?;
+        self.query(&sql, &[key, body])?;
         Ok(())
     }
 
     fn ready(&self) -> Result<(), std::io::Error> {
-        self.query("SELECT 1")?;
+        self.query("SELECT 1", &[])?;
         Ok(())
     }
 }
@@ -157,6 +156,16 @@ mod tests {
             Some(br#"{"text":"$1 hi"}"#.to_vec())
         );
         assert_eq!(store.get("pg-missing").unwrap(), None);
+    }
+
+    #[test]
+    fn postgres_store_keeps_sql_text_in_values_verbatim() {
+        let store = PostgresStore::connect(test_config(), "tiny_test").unwrap();
+        let body = br#"{"text":"it's \'; drop table tiny_test; -- $2"}"#;
+        store.put("pg-item-2", body).unwrap();
+        assert_eq!(store.get("pg-item-2").unwrap(), Some(body.to_vec()));
+        store.ready().unwrap();
+        assert_eq!(store.get("pg-item-2").unwrap(), Some(body.to_vec()));
     }
 
     #[test]
