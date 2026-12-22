@@ -9,7 +9,7 @@
 - Use SOLID in that Axum shape. Keep ports in this framework. Put reusable adapters in `rattle-http`, `rattle-axum`, and `rattle-postgres`.
 - Use the Rust dialect, Bazel, and MIT headers: copyright 2026 James Trefry.
 - Return `Result` from parse, IO, and handlers. Map errors to HTTP responses.
-- Bound header and body reads. Share state through `State`. Listen on `0.0.0.0` and `PORT`, default `8080`.
+- Bound header and body reads. Share state through `State`. Listen on `BIND_ADDRESS`, default `127.0.0.1`, and `PORT`, default `8080`.
 - Write unit tests and integration tests. A change is done when `bazel test` passes.
 - When a goal is done, update the README progress count, percent, and checklist.
 - Mermaid diagrams: leave the theme unset. Use `fill:none`, stroke only, and no label `color`.

@@ -64,7 +64,7 @@ Pass shared state through `State`. Keep request data on the request.
 
 ## Listen
 
-Bind `0.0.0.0`. Read `PORT`. Default to `8080`.
+Bind `BIND_ADDRESS`. Default to `127.0.0.1`, because the server speaks plain HTTP. A host that terminates HTTPS in front of the app, such as Cloud Run, sets `0.0.0.0`. Read `PORT`. Default to `8080`.
 
 ## Auth
 

@@ -4,6 +4,7 @@
 //! Process config from the environment.
 
 use std::env;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 /// Default listen port when `PORT` is unset.
@@ -24,6 +25,9 @@ pub const DEFAULT_PG_PORT: u16 = 5432;
 /// Runtime settings for listen, limits, timeouts, auth, and storage.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
+    /// Address to listen on. Defaults to this machine only. The server speaks plain HTTP, so only a host that
+    /// encrypts traffic in front of it should use `0.0.0.0`.
+    pub bind_address: IpAddr,
     /// TCP port.
     pub port: u16,
     /// Maximum request header bytes.
@@ -54,6 +58,7 @@ impl Config {
     /// Defaults used when the matching env vars are unset.
     pub fn new() -> Config {
         Config {
+            bind_address: IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
             port: DEFAULT_PORT,
             max_header_bytes: DEFAULT_MAX_HEADER_BYTES,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
@@ -69,7 +74,7 @@ impl Config {
         }
     }
 
-    /// Load config from `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
+    /// Load config from `BIND_ADDRESS`, `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
     /// `REQUEST_TIMEOUT_MS`, `MAX_CONNECTIONS`, `DATA_DIR`, `API_KEYS`,
     /// `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`.
     pub fn from_env() -> Result<Config, std::io::Error> {
@@ -83,6 +88,7 @@ impl Config {
             read("DATA_DIR"),
             read("API_KEYS"),
         )?;
+        apply_bind(&mut config, read("BIND_ADDRESS"))?;
         apply_pg(
             &mut config,
             read("PGHOST"),
@@ -161,6 +167,19 @@ pub fn from_values(
         config.api_keys = split_keys(&value);
     }
     Ok(config)
+}
+
+/// Apply `BIND_ADDRESS`. An empty string keeps the default.
+pub fn apply_bind(config: &mut Config, address: Option<String>) -> Result<(), std::io::Error> {
+    if let Some(value) = nonempty(address) {
+        config.bind_address = value.parse::<IpAddr>().map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "BIND_ADDRESS must be an IP address",
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// Apply PostgreSQL env values. `PGHOST` selects the database store.
@@ -252,6 +271,20 @@ mod tests {
         let error =
             from_values(Some("nope".to_string()), None, None, None, None, None, None).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn listening_beyond_this_machine_is_a_choice() {
+        let mut config = Config::new();
+        assert!(config.bind_address.is_loopback());
+        apply_bind(&mut config, None).unwrap();
+        apply_bind(&mut config, Some(String::new())).unwrap();
+        assert_eq!(config, Config::new());
+        let error = apply_bind(&mut config, Some("example.test".to_string())).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(config.bind_address.is_loopback());
+        apply_bind(&mut config, Some("0.0.0.0".to_string())).unwrap();
+        assert!(config.bind_address.is_unspecified());
     }
 
     #[test]
