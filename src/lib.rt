@@ -76,7 +76,7 @@ pub fn serve_config(config: &Config) -> ServeConfig {
     serve
 }
 
-/// Listen on `0.0.0.0` and `config.port`, serve `router`, and return after
+/// Listen on `config.bind_address` and `config.port`, serve `router`, and return after
 /// `SIGINT` or `SIGTERM` once open connections finish or time out.
 pub fn run<S>(config: &Config, router: Router<S>) -> std::io::Result<()>
 where
@@ -86,8 +86,8 @@ where
         std::signal::Signal::Interrupt,
         std::signal::Signal::Terminate,
     ])?;
-    let address = listen::address(config.port);
-    let listener = TcpListener::bind(&address)?;
+    let address = listen::address(config.bind_address, config.port);
+    let listener = TcpListener::bind(address)?;
     eprintln!("listening on {address}");
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::clone(&stop);

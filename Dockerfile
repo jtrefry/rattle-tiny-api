@@ -10,6 +10,8 @@ FROM debian:bookworm-slim
 ARG BINARY=app
 COPY ${BINARY} /usr/local/bin/app
 
+# Cloud Run reaches the container over its network and terminates HTTPS.
+ENV BIND_ADDRESS=0.0.0.0
 ENV PORT=8080
 ENV DATA_DIR=/tmp/data
 

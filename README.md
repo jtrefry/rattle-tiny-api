@@ -131,7 +131,7 @@ fn main() -> std::io::Result<()> {
 The framework provides:
 
 - `Config::from_env` for the settings below
-- `run`, which listens on `0.0.0.0` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
+- `run`, which listens on `BIND_ADDRESS` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
 - `Store`, a key-value port, with `FileStore`, `PostgresStore`, and `MemoryStore` for tests. `open_store` picks PostgreSQL when `PGHOST` is set. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
 - `HttpClient`, an outbound port, with `HttpAdapter` and `MemoryHttp` for tests
 - `health`, `ready_response`, and `json_error` for `{"error":"..."}` bodies
@@ -140,6 +140,7 @@ The framework provides:
 
 Config comes from the environment:
 
+- `BIND_ADDRESS`, default `127.0.0.1`, so only this machine can connect. The server speaks plain HTTP. Set `0.0.0.0` only where something in front of it terminates HTTPS and a firewall or private network blocks direct access
 - `PORT`, default `8080`
 - `MAX_HEADER_BYTES`, default `8192`
 - `MAX_BODY_BYTES`, default `1048576`
@@ -189,7 +190,7 @@ cp bazel-bin/my_api my_api
 docker build --platform linux/amd64 --build-arg BINARY=my_api -t my-api .
 ```
 
-The image runs as an unprivileged user. Cloud Run terminates HTTPS and forwards HTTP to the container. The process listens on `0.0.0.0` and `PORT`. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral.
+The image runs as an unprivileged user. Cloud Run terminates HTTPS and forwards HTTP to the container. The image sets `BIND_ADDRESS=0.0.0.0`, which Cloud Run needs. A Cloud Run image of your own must set it too. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral.
 
 ## CI
 

@@ -3,9 +3,11 @@
 
 //! Listen address from config.
 
-/// Bind address: `0.0.0.0` and `port`.
-pub fn address(port: u16) -> String {
-    format!("0.0.0.0:{port}")
+use std::net::{IpAddr, SocketAddr};
+
+/// Socket address for `ip` and `port`.
+pub fn address(ip: IpAddr, port: u16) -> SocketAddr {
+    SocketAddr::new(ip, port)
 }
 
 #[cfg(test)]
@@ -13,7 +15,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn address_uses_all_interfaces() {
-        assert_eq!(address(8080), "0.0.0.0:8080");
+    fn address_joins_ip_and_port() {
+        assert_eq!(address("127.0.0.1".parse().unwrap(), 8080).to_string(), "127.0.0.1:8080");
+        assert_eq!(address("::1".parse().unwrap(), 8080).to_string(), "[::1]:8080");
     }
 }
