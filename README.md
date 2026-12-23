@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Describe the API. Let AI write it. Let the compiler check it.</b><br>
-  A small framework for JSON APIs in <a href="https://github.com/anthropics/rattle">Rattle</a>, designed for building with AI coding agents.
+  An open source API framework for <a href="https://github.com/anthropics/rattle">Rattle</a>, designed for building with AI coding agents.
 </p>
 
 <p align="center">
