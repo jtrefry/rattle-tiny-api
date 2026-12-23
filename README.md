@@ -22,8 +22,6 @@
 
 ---
 
-A rattlesnake warns you before it bites. So does this build.
-
 The API your AI wrote works. But is every route behind a key? Can a strange request crash it? Do the docs match the code?
 
 With Rattle Tiny API you do not have to go looking:
