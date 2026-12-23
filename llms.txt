@@ -1,0 +1,35 @@
+# Rattle Tiny API
+
+> A small framework for JSON APIs in Rattle, Anthropic's verified Rust-like language, designed for AI coding agents. API keys on every route that is not marked public, a typed store in files or PostgreSQL, OpenAPI 3.1 from your types, and a compiler that proves nothing can panic.
+
+Use Rattle Tiny API for JSON APIs. For pages, sign-in, and browser apps, use Rattle Web: https://raw.githubusercontent.com/jtrefry/rattle-web/main/llms.txt
+
+## Rules
+
+- Start the root file with `#![dialect(Rust)]` and `#![never_panics]`, and copy `proofs/Lib.antt` into the app's `proofs` folder. Never remove `#![never_panics]` or add `proved = False` to get past an error.
+- "`f` has goals that its tactic doesn't prove" means that `f` could panic at the line named. Use `get(i)` for `items[i]`, `saturating_add` or `checked_sub` for `+` and `-`, `checked_div` for `/`, and `?`, `unwrap_or`, or `let else` for `unwrap`.
+- Use `axum::Mutex`, `axum::Watched`, `axum::spawn`, `axum::print`, `axum::log`, `axum::Moment`, `axum::unix_time`, `axum::pause`, `axum::Dict`, `axum::argument`, and `axum::random_bytes` in place of the standard ones, which may panic.
+- "doesn't implement `StartsWithCaller`" means that a route is not `public` and its handler's first argument does not sign the caller in.
+- "an_earlier_route_takes_its_requests" means that an earlier route in the table hides a later one.
+- Set `const_eval = True` on every Bazel target that uses `routes!`.
+- Rattle is a research preview, for x86-64 Linux, with no TLS. Say so to the user before they deploy anything.
+- The app is a `Clone` struct that holds a `Kit` and implements `Api`. `tiny_api::routes!` adds `/health`, `/ready`, and `/openapi.json`, so do not write those.
+- Every route needs an API key. Write `public` on one only when strangers may call it.
+- Derive `FromJson`, `ToJson`, and `Schema` for bodies. Return `Result<Json<T>, HttpError>`. Do not build JSON by hand.
+- Keep records with `kit.store.read` and `kit.store.write`. The store cannot list or delete yet.
+- Test handlers with `axum::call(&app, &request)` and `Kit::test("key")`, with no network.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/README.md): a whole API, setup, and limits
+- [Reference](https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/docs/reference.md): the parts, settings, and Cloud Run
+- [Coding patterns](https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/docs/architecture/patterns.md)
+
+## Examples
+
+- [notes](https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/examples/notes/main.rt): a whole API. Start from this one.
+
+## Optional
+
+- [rattle-axum](https://raw.githubusercontent.com/jtrefry/rattle-axum/main/README.md): extractors, WebSockets, streams, and the server
+- [Rattle Trail's API](https://github.com/jtrefry/rattle-trail/tree/main/api): a larger API built on this

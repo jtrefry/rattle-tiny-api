@@ -118,4 +118,7 @@ jobs:
           PY
 
       - name: Test
-        run: bazel test //:tiny_api_test --test_output=errors
+        run: bazel test //:tiny_api_test //:notes --test_output=errors
+
+      - name: Check the README's program
+        run: scripts/check_readme.py
