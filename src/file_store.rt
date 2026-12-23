@@ -3,8 +3,8 @@
 
 //! Records in files.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use axum::Mutex;
@@ -31,13 +31,17 @@ impl FileStore {
         }
     }
 
-    /// Write a new file and move it into place, so a crash leaves the old
-    /// record or the new one, and never half of one.
+    /// Write a new file and move it into place, so a crash or a
+    /// power cut leaves the old record or the new one, and never half of one.
     pub fn put(&self, key: &str, value: &[u8]) -> io::Result<()> {
         let _guard = self.lock.lock();
         // No key has a dot, so this is nobody's record.
         let new = self.root.join(format!("{key}.new"));
-        fs::write(&new, value)?;
+        let mut file = File::create(&new)?;
+        file.write_all(value)?;
+        // On the disk before the move, or a power cut could leave it empty.
+        file.sync_all()?;
+        drop(file);
         fs::rename(&new, self.root.join(key))
     }
 
