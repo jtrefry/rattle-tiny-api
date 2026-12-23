@@ -1,107 +1,38 @@
-# Rattle Tiny API
+<p align="center">
+  <img src="docs/brand/banner.jpg" width="100%" alt="Rattle Tiny API: Describe the API. Let AI write it. Let the compiler check it. The picture is of Stardust, a violet rattlesnake under a meteor shower.">
+</p>
 
-A small, generic framework for building HTTP APIs in [Rattle](https://github.com/anthropics/rattle). Handlers and extractors have the shape of Axum. Routes are one table that the compiler checks.
+<h1 align="center">Rattle Tiny API</h1>
 
-The framework bundles what every API needs on top of `rattle-axum`, `rattle-http`, `rattle-json`, `rattle-postgres`, and `rattle-crypto`: config, JSON errors, size limits and timeouts, request IDs and logs, a store in files or PostgreSQL, OpenAPI, Bearer API keys, a typed client for other APIs, readiness and graceful shutdown, and Cloud Run packaging. An API project depends on this repo and adds only its own routes and records.
+<p align="center">
+  <b>Describe the API. Let AI write it. Let the compiler check it.</b><br>
+  A small framework for JSON APIs in <a href="https://github.com/anthropics/rattle">Rattle</a>, designed for building with AI coding agents.
+</p>
 
-This repo holds no app-specific code and no sample app. It builds a Bazel library, `@rattle_tiny_api//:tiny_api`. Apps such as Rattle Trail keep their own routes and records in their own repos.
+<p align="center">
+  <a href="https://github.com/jtrefry/rattle-tiny-api/actions/workflows/test.yml"><img src="https://github.com/jtrefry/rattle-tiny-api/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/never_panics-proved-12a071" alt="Never panics: proved">
+  <img src="https://img.shields.io/badge/status-research_preview-orange" alt="Status: research preview">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+</p>
 
-## Progress
+<p align="center">
+  <a href="#a-whole-api">See a whole API</a> · <a href="#try-it">Try it</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
+</p>
 
-14/16 goals complete (88%)
+---
 
-- [x] 1. Serve HTTP with a health route
-- [x] 2. Routes, handlers, extractors, responses, state
-- [x] 3. Config, structured errors, size limits, timeouts
-- [x] 4. Request log and request ID
-- [x] 5. File system and a file-backed store
-- [x] 6. OpenAPI specification
-- [x] 7. Bearer API keys on protected routes
-- [x] 8. Database
-- [x] 9. Call other APIs over HTTP
-- [x] 10. Graceful shutdown and readiness
-- [x] 11. Host on Cloud Run with HTTPS
-- [x] 12. Export the framework as a library target other API repos depend on
-- [x] 13. Remove the sample app routes from the framework
-- [ ] 14. Add generic store operations: list and delete
-- [x] 15. Document how to build a new API on the framework
-- [ ] 16. Tag a release that API repos can pin
+A rattlesnake warns you before it bites. So does this build.
 
-## System
+The API your AI wrote works. But is every route behind a key? Can a strange request crash it? Do the docs match the code?
 
-```mermaid
-flowchart TB
-    client[Client]
-    cloudRun[Cloud Run]
-    app[Your API]
-    tiny[rattle-tiny-api]
-    axum[rattle-axum]
-    http[rattle-http]
-    json[rattle-json]
-    postgres[rattle-postgres]
-    crypto[rattle-crypto]
-    client --> cloudRun --> app --> tiny
-    tiny --> axum
-    tiny --> json
-    tiny --> postgres
-    axum --> http
-    axum --> crypto
-    postgres --> crypto
-    classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,tiny,axum,http,json,postgres,crypto box
-```
+With Rattle Tiny API you do not have to go looking:
 
-An API speaks HTTP. Cloud Run terminates HTTPS. Set `PGHOST` to use the PostgreSQL store.
+- **Closed unless you open it.** Every route needs an API key, unless it says `public` right there in the table of routes.
+- **Proved never to panic.** One line, `#![never_panics]`, has the compiler prove that nothing in your API can panic, or refuse to build it. It is a proof, not a lint or a test.
+- **Docs that cannot drift.** Your types and comments *are* the OpenAPI 3.1 document, served at `/openapi.json`.
 
-## Security warning
-
-This code is not ready for production use.
-
-- [Rattle](https://github.com/anthropics/rattle) is a research preview. Anthropic states that it is not maintained, not security audited, and should not be used for production.
-- Rattle targets x86-64 Linux only. The compiler, standard library, and proofs are incomplete.
-- Builds that skip proofs (`--unproved`) carry no safety or correctness guarantees.
-- APIs built on this framework speak HTTP only. Rattle has no TLS. Clients can still use HTTPS: Cloud Run accepts the HTTPS request, forwards HTTP to the app, and returns the API’s reply to the client as HTTPS. An API cannot open HTTPS connections to other APIs, and the PostgreSQL client cannot use TLS. Keep the database on loopback or a private network. The client only accepts a login once the server proves it knows the password with a SCRAM-SHA-256 signature. Cleartext and MD5 password auth are refused, and so is a server that skips the proof.
-- Auth, request limits, and logging will be first versions. They are not a security review.
-
-Treat this repository as a learning project.
-
-## Goals
-
-Standing rules for every change:
-
-- Follow Axum's interface where the two do the same thing.
-- Keep dependencies minimal. Use Rattle and its standard library.
-- Favor efficiency and speed in the server, the handlers, and the build.
-- Make the code easy for an AI to extend.
-- Keep everything generic. App-specific routes, records, and rules belong in the app's repo.
-- Use clean, documented software patterns.
-
-Implement in this order:
-
-1. Serve HTTP on x86-64 Linux, with a health route and a `serve` entry point.
-2. Add routes, handlers, extractors, responses, and shared state.
-3. Load config, return structured errors, and enforce request size limits and timeouts.
-4. Log requests and attach a request ID.
-5. Read and write the file system, with a file-backed store.
-6. Publish an OpenAPI specification.
-7. Require Bearer API keys on protected routes.
-8. Connect to a database.
-9. Call other APIs over HTTP. Outbound HTTPS is unavailable until TLS exists.
-10. Shut down gracefully and expose readiness.
-11. Host the API on GCP Cloud Run with HTTPS.
-12. Export the framework as a Bazel library target, so another API repo can depend on it instead of copying it.
-13. Remove the sample app routes, so the framework holds only generic code.
-14. Add `list` and `delete` to `Store`, for files, memory, and PostgreSQL.
-15. Write a guide for building a new API on the framework: wiring config, a store, routes, auth, and OpenAPI.
-16. Tag a GitHub release that API repos can pin with Bazel.
-
-## Approach
-
-Each change should leave a working framework other API repos can build on. On Cloud Run, clients use HTTPS. Cloud Run terminates TLS, forwards HTTP to the container, and sends the container’s HTTP reply back as HTTPS.
-
-## Use
-
-Depend on `@rattle_tiny_api//:tiny_api` from the API's `BUILD.bazel`, with `const_eval = True` on the binary. Copy `proofs/Lib.antt` from this repo into the API's `proofs` folder: with it, the compiler proves ordinary code by itself. This is a whole API:
+## A whole API
 
 ```rust
 #![dialect(Rust)]
@@ -153,85 +84,133 @@ fn main() -> ExitCode {
 }
 ```
 
-Every route needs one of the `API_KEYS`, unless it says `public` after its path. The comments and types are the API's documentation: nothing lists the routes twice.
+That is all of it, and CI builds it on every change. In about 50 lines you have:
 
-`#![never_panics]` makes the compiler prove that no code in the API can crash it. This library and those below it are proved the same way. What to write in place of an index, an `unwrap`, or a standard `Mutex` is in the [`rattle-axum` README](https://github.com/jtrefry/rattle-axum#in-place-of-the-standard-library).
+- reading and writing notes, in files or in PostgreSQL, by setting a variable
+- API keys on every route, compared in constant time
+- requests checked against your types, with answers such as `$.text: expected a string`
+- `/health`, `/ready`, and a complete `/openapi.json`
+- request IDs, logs, size limits, timeouts, a connection cap, and a clean shutdown
 
-The framework provides:
+## Why build with this when AI writes the code
 
-- `Kit::from_env`, which reads the settings below and opens the store. `Kit::test(key)` is for tests, with a store in memory
-- `run`, which listens on `BIND_ADDRESS` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
-- `Store`, records by key, in PostgreSQL when `PGHOST` is set and otherwise in files. `read` and `write` keep JSON types, and their errors are ready to return. A write is all there or not at all, even after a crash. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
-- `routes!`, which needs a key on every route that is not `public`, with `/health`, `/ready`, and `/openapi.json` built in. The last is an OpenAPI 3.1 document made from the handlers' types
-- `axum::HttpError` for `{"error":"..."}` answers, such as `HttpError::not_found("no such note")`
-- `axum::Remote`, a typed client for another JSON API
-- `axum::call(&app, &request)`, which answers a request in a test, with no network
-- Request IDs on `x-request-id`, a request log on stderr, Bearer keys, size limits, a whole-request deadline, a connection cap, and HEAD on GET routes, all from `rattle-axum`
+Coding agents are good at features and bad at remembering, every single time, the detail that was not in the prompt. So the details are not left to memory:
 
-Config comes from the environment:
+| What is easy to forget | What happens here |
+|---|---|
+| Protecting a route | It needs a key already. Opening it takes the word `public` |
+| An index out of range, an overflow, an `unwrap` | **Does not build** under `#![never_panics]` |
+| A route that an earlier route hides | **Does not build** |
+| Checking the request body | Bad input gets `400` or `422`, naming the field, before your handler runs |
+| Updating the API docs | Made from the handlers' own types |
+| A crash halfway through a save | The old record or the new one, never half of one |
+| Limits on size, time, and connections | On from the start, and set by environment variables |
+| Hiding error details | Every error is `{"error":"..."}` with the words you chose |
 
-- `BIND_ADDRESS`, default `127.0.0.1`, so only this machine can connect. The server speaks plain HTTP. Set `0.0.0.0` only where something in front of it terminates HTTPS and a firewall or private network blocks direct access
-- `PORT`, default `8080`
-- `MAX_HEADER_BYTES`, default `8192`
-- `MAX_BODY_BYTES`, default `1048576`
-- `REQUEST_TIMEOUT_MS`, default `30000`. Deadline for reading one request, and the idle wait between keep-alive requests
-- `MAX_CONNECTIONS`, default `256`. Extra connections get `503`
-- `DATA_DIR`, default `data`
-- `API_KEYS`, comma-separated Bearer keys. Empty means protected routes reject every request
-- `PGHOST`. When set, the store uses PostgreSQL and `PGUSER`, `PGPASSWORD`, and `PGDATABASE` are required
-- `PGPORT`, default `5432`
+It is small enough for an agent to hold in its head: a table of routes, plain functions, and one `Kit` with your settings and your store. The names follow Rust's [axum](https://docs.rs/axum), so agents and people who know it feel at home.
 
-## Test
+## Used by a real app
 
-```
-bazel test //:tiny_api_test
-```
+[Rattle Trail](https://github.com/jtrefry/rattle-trail), a multiplayer 3D game, keeps its accounts, passkeys, scores, and collectible snakes in an API built on this framework. It has 19 routes of its own in a 1 MB program, and is proved never to panic from `main` down.
 
-The PostgreSQL tests expect a local server with role `tiny`, password `tiny`, and database `tiny`. CI starts one. Those names are test-only. The framework has no default credentials.
+## Try it
 
-## Local clones
+Rattle builds on x86-64 Linux. You need `git`, `curl`, and [Bazelisk](https://github.com/bazelbuild/bazelisk) installed as `bazel`. The compiler and the libraries sit side by side in one folder:
 
-Develop on x86-64 Linux. Sibling clones under one parent folder are the local Bazel layout:
+```sh
+mkdir rattle-dev && cd rattle-dev
+git clone https://github.com/anthropics/rattle
+git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+for name in http json crypto axum postgres tiny-api; do git clone https://github.com/jtrefry/rattle-$name; done
 
-```
-git clone https://github.com/anthropics/rattle.git
-git clone https://github.com/jtrefry/rattle-tiny-api.git
-git clone https://github.com/jtrefry/rattle-http.git
-git clone https://github.com/jtrefry/rattle-axum.git
-git clone https://github.com/jtrefry/rattle-json.git
-git clone https://github.com/jtrefry/rattle-postgres.git
-git clone https://github.com/jtrefry/rattle-crypto.git
+# A prebuilt compiler, so you need not bootstrap it
+mkdir -p rattle/rattle/build
+curl -fsSL -o rattle/rattle/build/rattle https://github.com/jtrefry/rattle-tiny-api/releases/download/rattle-3237c14/rattle
+echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle/rattle/build/rattle" | sha256sum -c
+chmod +x rattle/rattle/build/rattle
 ```
 
-Build the Rattle compiler in the `rattle` clone before the first app build. See the [Rattle README](https://github.com/anthropics/rattle).
+Then run the program above:
 
-## Publishing
-
-Rattle has no official crate registry. Publish a library by tagging a GitHub release, such as `v0.1.0`. Consumers depend on that git revision with Bazel. Local builds use sibling clones.
-
-## Cloud Run
-
-Build the API's x86-64 Linux binary, copy it next to this repo's `Dockerfile`, and build the image:
-
-```
-cp bazel-bin/my_api my_api
-docker build --platform linux/amd64 --build-arg BINARY=my_api -t my-api .
+```sh
+cd rattle-tiny-api && API_KEYS=secret bazel run //:notes
 ```
 
-The image runs as an unprivileged user. Cloud Run terminates HTTPS and forwards HTTP to the container. The image sets `BIND_ADDRESS=0.0.0.0`, which Cloud Run needs. A Cloud Run image of your own must set it too. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral.
+And talk to it from another terminal:
 
-## CI
+```sh
+curl -X PUT localhost:8080/notes/1 -H 'Authorization: Bearer secret' \
+  -H 'Content-Type: application/json' -d '{"text":"Hello"}'
+curl localhost:8080/notes/1 -H 'Authorization: Bearer secret'
+curl localhost:8080/notes/1       # refused: no key
+curl localhost:8080/openapi.json  # the docs
+```
 
-GitHub Actions runs `bazel test //:tiny_api_test` on `ubuntu-24.04`, with a read-only token.
+The first build also checks the proofs of the standard library and every library here, which takes 10 minutes or more. Later builds reuse them.
 
-The job checks out Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, installs the prebuilt compiler from the [`rattle-3237c14`](https://github.com/jtrefry/rattle-tiny-api/releases/tag/rattle-3237c14) release, and checks SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Sibling library clones come from GitHub, each pinned to a commit on its `main` branch. A change that needs a newer library bumps that library's `ref` in `.github/workflows/test.yml`. If a hosted runner runs out of memory or disk, move the job to a self-hosted runner on the build VM.
+To start your own, copy `examples/notes`, `proofs/Lib.antt`, and the `notes` rule in `BUILD.bazel`.
 
-## Docs
+## Give it to your AI
 
-- [docs/architecture/](docs/architecture/README.md): system diagrams and coding patterns
-- [docs/plans/libraries.md](docs/plans/libraries.md): library inventory and build order
-- [AGENTS.md](AGENTS.md): notes for AI agents
+Paste this into Claude Code, Cursor, or any coding agent, on a machine set up as above:
 
-## License
+```text
+Build me an API for [your idea] with Rattle Tiny API, in a new folder beside
+rattle-tiny-api. First read ../rattle-tiny-api/llms.txt, and start from
+../rattle-tiny-api/examples/notes. Keep #![never_panics] at the top. When the
+build refuses something, fix the code, and never remove the check. List any
+route you mark `public`, and why. Test it with curl.
+```
 
-MIT License. See [LICENSE](LICENSE).
+## How it fits together
+
+```mermaid
+flowchart TB
+    client[Client]
+    cloudRun[Cloud Run]
+    app[Your API]
+    tiny[rattle-tiny-api]
+    axum[rattle-axum]
+    http[rattle-http]
+    json[rattle-json]
+    postgres[rattle-postgres]
+    crypto[rattle-crypto]
+    client --> cloudRun --> app --> tiny
+    tiny --> axum
+    tiny --> json
+    tiny --> postgres
+    axum --> http
+    axum --> crypto
+    postgres --> crypto
+    classDef box fill:none,stroke:#64748b,stroke-width:1.5px
+    class client,cloudRun,app,tiny,axum,http,json,postgres,crypto box
+```
+
+The API speaks HTTP. Something in front of it, such as Cloud Run or Caddy, speaks HTTPS. A `Dockerfile` for [Cloud Run](docs/reference.md#cloud-run) is here.
+
+## Read this before you ship
+
+- **Rattle is a research preview.** Anthropic says it is not maintained, not security audited, and should not be used in production. The same goes for this framework. Use it to learn, to prototype, and to see where this is going.
+- **What is proved:** memory safety, and that your code cannot panic. The rest is tested, not proved. Builds that skip the proofs (`proved = False`) promise neither.
+- **No TLS.** The server needs a proxy for HTTPS. It cannot call HTTPS addresses, or use TLS to PostgreSQL, so keep the database on the same machine or a private network. Database logins use SCRAM-SHA-256, and a server that asks for the password in the clear is refused.
+- **A key opens every route.** Which user may see which record is your API's rule to write.
+- **Running out of memory** still ends the process, so run it under something that restarts it.
+- **The server needs x86-64 Linux.**
+
+## The family
+
+| Repo | What it is |
+|---|---|
+| [rattle-web](https://github.com/jtrefry/rattle-web) | Websites and web apps: pages, sign-in, sessions, assets |
+| [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) | JSON APIs: keys, a store, OpenAPI |
+| [rattle-axum](https://github.com/jtrefry/rattle-axum) | The routes, extractors, WebSockets, and server under both |
+| [rattle-http](https://github.com/jtrefry/rattle-http), [rattle-json](https://github.com/jtrefry/rattle-json), [rattle-crypto](https://github.com/jtrefry/rattle-crypto), [rattle-postgres](https://github.com/jtrefry/rattle-postgres), [rattle-gzip](https://github.com/jtrefry/rattle-gzip) | The parts, each usable alone |
+| [rattle-trail](https://github.com/jtrefry/rattle-trail) | A multiplayer 3D game built on all of it |
+
+[Goals and progress](docs/goals.md): 14 of 16 done. Next are listing and deleting records, and tagged releases. To work on the framework itself, start with [AGENTS.md](AGENTS.md), [the architecture](docs/architecture/README.md), and [the library plan](docs/plans/libraries.md).
+
+The snake at the top is Stardust, one of the rare ones to be found in [Rattle Trail](https://github.com/jtrefry/rattle-trail).
+
+If the idea of a compiler that reviews your AI's work appeals to you, a star helps other people and their agents find it.
+
+MIT License. See [LICENSE](LICENSE). An independent project, not affiliated with Anthropic.

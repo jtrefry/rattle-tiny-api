@@ -1,6 +1,6 @@
 # Agent notes
 
-- This repo is a generic API framework. Never add app-specific routes, records, or rules, such as game logic. Those belong in the app's own repo. Do not add a sample app here either.
+- This repo is a generic API framework. Never add app-specific routes, records, or rules, such as game logic. Those belong in the app's own repo. The one example, `examples/notes`, is the program in `README.md`, so that CI builds what the README shows. Do not add others.
 - Develop on the Linux VM. Build and run there.
 - Work on a branch. Commit and push only when asked.
 - One change at a time. Leave a working framework.
@@ -12,7 +12,8 @@
 - Return `Result` from parse, IO, and handlers. Map errors to HTTP responses.
 - Bound header and body reads. Share state through `State`. Listen on `BIND_ADDRESS`, default `127.0.0.1`, and `PORT`, default `8080`.
 - Write unit tests and integration tests. A change is done when `bazel test` passes.
-- When a goal is done, update the README progress count, percent, and checklist.
+- When a goal is done, update the count, percent, and checklist in `docs/goals.md`.
+- `README.md` is for people and agents choosing a framework. Every claim in it must be true of `main`. Update `llms.txt` with it.
 - Mermaid diagrams: leave the theme unset. Use `fill:none`, stroke only, and no label `color`.
 - Local Bazel builds use sibling clones under the parent folder. Publish a library with a git tag. Rattle has no official crate registry.
 - Read `docs/architecture/` for diagrams and patterns. Read `docs/plans/libraries.md` for the library plan.

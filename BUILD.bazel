@@ -1,7 +1,7 @@
 # Copyright 2026 James Trefry
 # SPDX-License-Identifier: MIT
 
-load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 
 DEPS = [
     "@rattle//library/std",
@@ -37,4 +37,16 @@ rattle_library(
     const_eval = True,
     proved = False,
     deps = DEPS,
+)
+
+# The API in README.md.
+rattle_binary(
+    name = "notes",
+    const_eval = True,
+    root = "examples/notes/main.rt",
+    srcs = ["examples/notes/main.rt"],
+    deps = DEPS + [
+        ":tiny_api",
+        "@rattle_json//:json",
+    ],
 )

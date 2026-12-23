@@ -1,0 +1,52 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! The API in README.md. `scripts/check_readme.py` keeps the two the same.
+
+#![dialect(Rust)]
+#![never_panics]
+
+use std::process::ExitCode;
+use json::{FromJson, Schema, ToJson};
+use tiny_api::axum::{self, HttpError, Json, Path, State};
+use tiny_api::{routes, run, Api, Kit};
+
+#[derive(Clone)]
+struct App {
+    kit: Kit,
+}
+
+impl Api for App {
+    const TITLE: &'static str = "Notes";
+    const VERSION: &'static str = "1.0.0";
+
+    fn kit(&self) -> &Kit {
+        &self.kit
+    }
+}
+
+#[derive(FromJson, ToJson, Schema)]
+struct Note {
+    /// Plain text.
+    text: String,
+}
+
+fn note(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
+    app.kit.store.read(&id)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+}
+
+fn save(State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
+    app.kit.store.write(&id, &note)?;
+    Ok(Json(note))
+}
+
+routes! { App {
+    /// Read a note
+    GET "/notes/{id}" => note,
+    /// Write a note
+    PUT "/notes/{id}" => save,
+} }
+
+fn main() -> ExitCode {
+    axum::exit(Kit::from_env("notes").and_then(|kit| run(App { kit })))
+}
