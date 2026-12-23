@@ -2,6 +2,7 @@ name: test
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -48,14 +49,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-json
-          ref: 0637334bcbea389e62dd91abf7fa90124f6af608
+          ref: abc1e549db841e5c9d14ad422a41dcf95f7ee67c
           path: rattle-json
 
       - name: Check out rattle-axum
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-axum
-          ref: ccc2b33959e75f5dda9aecb44dd3fc4f38ed75ef
+          ref: d8d07672fb10092a209bb4a5adc40ea6ff6328ec
           path: rattle-axum
 
       - name: Check out rattle-crypto
