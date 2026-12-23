@@ -42,14 +42,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-http
-          ref: 7ddea199548586b26466d80f89e55d6181e41c4d
+          ref: 547d5d767cca4781b991ca6715c6389a43c1bd29
           path: rattle-http
 
       - name: Check out rattle-json
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-json
-          ref: 9aeb92c1d5c6bcabf8bd5685029a38461bbae703
+          ref: 21f296fa41e25d9f767b33ddff07570b79b315dd
           path: rattle-json
 
       - name: Check out rattle-axum
@@ -63,14 +63,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-crypto
-          ref: 3dfb6024cc0dac2faa2c7df1519238f17edc3f1d
+          ref: 8d83fb919db4ac107de4a68802b2699d77033d7f
           path: rattle-crypto
 
       - name: Check out rattle-postgres
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-postgres
-          ref: fe72176892b9427a2f7cf575513247d9cd178be3
+          ref: f33581bc797b3fea86bb6d81adf95825710b041d
           path: rattle-postgres
 
       - name: Install Bazelisk
