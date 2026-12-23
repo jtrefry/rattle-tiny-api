@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-axum
-          ref: dd77b70b9dcdbe9273e8e33ea23134c37949dc37
+          ref: 185af82a81c69362cfeaa3c8f5ad20320aaf00b9
           path: rattle-axum
 
       - name: Check out rattle-crypto
