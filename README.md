@@ -8,7 +8,7 @@ This repo holds no app-specific code and no sample app. It builds a Bazel librar
 
 ## Progress
 
-13/16 goals complete (81%)
+14/16 goals complete (88%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Router, handlers, extractors, responses, state
@@ -24,7 +24,7 @@ This repo holds no app-specific code and no sample app. It builds a Bazel librar
 - [x] 12. Export the framework as a library target other API repos depend on
 - [x] 13. Remove the sample app routes from the framework
 - [ ] 14. Add generic store operations: list and delete
-- [ ] 15. Document how to build a new API on the framework
+- [x] 15. Document how to build a new API on the framework
 - [ ] 16. Tag a release that API repos can pin
 
 ## System
@@ -105,28 +105,32 @@ Depend on `@rattle_tiny_api//:tiny_api` from the API's `BUILD.bazel`, build a ro
 
 ```rust
 use std::sync::Arc;
-use tiny_api::axum::{Router, State, WithState};
-use tiny_api::{health, open_store, ready_response, run, Config, Store};
+use json::{FromJson, Schema, ToJson};
+use tiny_api::axum::{HttpError, Json, Path, State};
+use tiny_api::{documented, open_store, router, run, Config, Store};
 
-#[derive(Clone)]
-struct AppState {
-    store: Arc<dyn Store>,
+type App = Arc<dyn Store>;
+
+#[derive(FromJson, ToJson, Schema)]
+struct Note {
+    /// Plain text.
+    text: String,
 }
 
-fn ready(State(state): State<AppState>) -> tiny_api::axum::http::Response {
-    ready_response(state.store.as_ref())
+fn save(State(store): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
+    store.put(&id, note.text.as_bytes()).map_err(|_| HttpError::internal("store failed"))?;
+    Ok(Json(note))
 }
 
 fn main() -> std::io::Result<()> {
     let config = Config::from_env()?;
-    let store = open_store(&config, "my_api")?;
-    let router = Router::from_state(AppState { store })
-        .get("/health", health)
-        .get("/ready", WithState(ready))
-        .require_bearer("/private", config.api_keys.clone());
-    run(&config, router)
+    let store = open_store(&config, "notes")?;
+    let api = router(&config, store.clone(), store).put("/notes/{id}", save).doc("Write a note");
+    run(&config, documented(api, "Notes", "1.0.0"))
 }
 ```
+
+Every route needs one of the `API_KEYS`, unless `.public()` follows it. The types and `.doc(...)` are the API's documentation: nothing lists the routes twice.
 
 The framework provides:
 
@@ -134,9 +138,10 @@ The framework provides:
 - `run`, which listens on `BIND_ADDRESS` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
 - `Store`, a key-value port, with `FileStore`, `PostgresStore`, and `MemoryStore` for tests. `open_store` picks PostgreSQL when `PGHOST` is set. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
 - `HttpClient`, an outbound port, with `HttpAdapter` and `MemoryHttp` for tests
-- `health`, `ready_response`, and `json_error` for `{"error":"..."}` bodies
-- `openapi::document`, `openapi::health_paths`, and path and response helpers
-- Request IDs on `x-request-id`, a request log on stderr, Bearer keys per path prefix, size limits, a whole-request deadline, a connection cap, and HEAD on GET routes, all from `rattle-axum`
+- `router`, which needs a key on every route that is not `.public()`, with `/health` and `/ready` built in
+- `documented`, which adds `/openapi.json`, an OpenAPI 3.1 document made from the handlers' types
+- `axum::HttpError` for `{"error":"..."}` answers, such as `HttpError::not_found("no such note")`
+- Request IDs on `x-request-id`, a request log on stderr, Bearer keys, size limits, a whole-request deadline, a connection cap, and HEAD on GET routes, all from `rattle-axum`
 
 Config comes from the environment:
 

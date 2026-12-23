@@ -3,54 +3,73 @@
 
 //! Rattle Tiny API: a small framework for HTTP APIs in Rattle.
 //!
-//! An API project builds an `axum::Router` with its own routes, then calls
-//! [`run`]. The framework supplies config from the environment, JSON errors,
-//! size limits and timeouts, request IDs and logs, a key-value [`Store`] port
-//! with file and PostgreSQL adapters, an outbound [`HttpClient`] port, OpenAPI
-//! helpers, health and readiness handlers, and graceful shutdown on `SIGINT`
-//! and `SIGTERM`.
+//! An API adds its routes to [`router`], and calls [`run`]:
+//!
+//! ```ignore
+//! let config = Config::from_env()?;
+//! let store = open_store(&config, "my_api")?;
+//! let api = router(&config, store.clone(), App { store })
+//!     .get("/notes/{id}", note).doc("Read a note")
+//!     .put("/notes/{id}", save_note).doc("Write a note");
+//! run(&config, documented(api, "Notes", "1.0.0"))
+//! ```
+//!
+//! Every route needs one of the `API_KEYS` unless it is marked `.public()`.
+//! The framework supplies config from the environment, health and readiness,
+//! an OpenAPI document made from the handlers' types, JSON errors, size
+//! limits and timeouts, request IDs and logs, a key-value [`Store`] port with
+//! file and PostgreSQL adapters, an outbound [`HttpClient`] port, and
+//! graceful shutdown on `SIGINT` and `SIGTERM`.
 
 #![dialect(Rust)]
 
 pub mod config;
-pub mod error;
 pub mod file_store;
 pub mod http_adapter;
 pub mod http_client;
-pub mod listen;
-pub mod openapi;
 pub mod postgres_store;
 pub mod store;
 
 pub use axum;
 pub use config::Config;
-pub use error::json_error;
 pub use file_store::FileStore;
 pub use http_adapter::HttpAdapter;
 pub use http_client::{HttpClient, HttpReply, MemoryHttp};
 pub use postgres_store::PostgresStore;
 pub use store::{valid_key, MemoryStore, Store};
 
-use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::SocketAddr;
 use std::sync::Arc;
-use std::thread;
 
-use axum::http::{Limits, Response, StatusCode};
-use axum::{serve_until_with, Router, ServeConfig};
+use axum::http::Limits;
+use axum::{HttpError, Json, Router, ServeConfig};
 
-/// Health handler. Returns `ok` with status 200.
-pub fn health() -> &'static str {
-    "ok"
+/// A router for an API that holds `state`.
+///
+/// Every route needs one of `config.api_keys`, unless it is followed by
+/// `.public()`. It starts with `GET /health`, which says the process answers,
+/// and `GET /ready`, which says `store` can be read and written.
+pub fn router<S: 'static>(config: &Config, store: Arc<dyn Store>, state: S) -> Router<S> {
+    Router::from_state(state)
+        .require_key(config.api_keys.clone())
+        .closed()
+        .get("/health", || "ok")
+        .doc("Whether the process answers")
+        .public()
+        .get("/ready", move || ready(store.as_ref()))
+        .doc("Whether the store can be read and written")
+        .public()
 }
 
-/// Readiness response for `store`: `200 ok`, or a JSON `503` when the store
-/// cannot serve reads and writes.
-pub fn ready_response(store: &dyn Store) -> Response {
-    match store.ready() {
-        Ok(()) => Response::new(StatusCode::OK, b"ok"),
-        Err(_) => json_error(StatusCode::SERVICE_UNAVAILABLE, "store is not ready"),
-    }
+fn ready(store: &dyn Store) -> Result<&'static str, HttpError> {
+    store.ready().map(|()| "ok").map_err(|_| HttpError::unavailable("store is not ready"))
+}
+
+/// Add `GET /openapi.json`, which describes every route added so far. Call it
+/// last.
+pub fn documented<S: 'static>(router: Router<S>, title: &str, version: &str) -> Router<S> {
+    let document = router.openapi(title, version);
+    router.get("/openapi.json", move || Json(document.clone())).doc("This document").public()
 }
 
 /// Open the store `config` selects: PostgreSQL when `PGHOST` is set, otherwise
@@ -76,26 +95,14 @@ pub fn serve_config(config: &Config) -> ServeConfig {
     serve
 }
 
-/// Listen on `config.bind_address` and `config.port`, serve `router`, and return after
-/// `SIGINT` or `SIGTERM` once open connections finish or time out.
+/// Listen on `config.bind_address` and `config.port`, serve `router`, and
+/// return after `SIGINT` or `SIGTERM` once open requests finish or time out.
+/// A route that forgets to check its caller stops the start, by name.
 pub fn run<S>(config: &Config, router: Router<S>) -> std::io::Result<()>
 where
     S: Send + Sync + 'static,
 {
-    let signals = std::signal::Signals::new(&[
-        std::signal::Signal::Interrupt,
-        std::signal::Signal::Terminate,
-    ])?;
-    let address = listen::address(config.bind_address, config.port);
-    let listener = TcpListener::bind(address)?;
-    eprintln!("listening on {address}");
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_flag = Arc::clone(&stop);
-    thread::spawn(move || {
-        let _ = signals.wait();
-        stop_flag.store(true, Ordering::SeqCst);
-    });
-    serve_until_with(listener, router, stop, serve_config(config))
+    axum::run(SocketAddr::new(config.bind_address, config.port), router, serve_config(config))
 }
 
 fn limits(config: &Config) -> Limits {
@@ -105,28 +112,21 @@ fn limits(config: &Config) -> Limits {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{serve_with, State, WithState};
+    use axum::serve_with;
     use std::io::{Read, Write};
-    use std::net::TcpStream;
+    use std::net::{TcpListener, TcpStream};
+    use std::thread;
     use std::time::Duration;
 
-    #[derive(Clone)]
-    struct TestState {
-        store: Arc<dyn Store>,
+    fn private() -> &'static str {
+        "private"
     }
 
-    fn ready(State(state): State<TestState>) -> Response {
-        ready_response(state.store.as_ref())
-    }
-
-    fn test_router() -> Router<TestState> {
-        Router::from_state(TestState {
-            store: Arc::new(MemoryStore::new()),
-        })
-        .get("/health", health)
-        .get("/ready", WithState(ready))
-        .get("/private", health)
-        .require_bearer("/private", vec!["test-key".to_string()])
+    fn test_router() -> Router<()> {
+        let mut config = Config::new();
+        config.api_keys = vec!["test-key".to_string()];
+        let router = router(&config, Arc::new(MemoryStore::new()), ()).get("/private", private).doc("A secret");
+        documented(router, "Test", "1.0.0")
     }
 
     fn exchange(request: &[u8], config: ServeConfig) -> String {
@@ -180,11 +180,23 @@ mod tests {
     #[test]
     fn missing_route_returns_json_error() {
         let body = exchange(
-            b"GET /missing HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            b"GET /missing HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer test-key\r\nConnection: close\r\n\r\n",
             ServeConfig::new(),
         );
         assert!(body.starts_with("HTTP/1.1 404 Not Found\r\n"));
         assert!(body.contains("\"error\""));
+    }
+
+    #[test]
+    fn the_document_lists_every_route() {
+        let body = exchange(
+            b"GET /openapi.json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            ServeConfig::new(),
+        );
+        for part in ["\"/health\"", "\"/ready\"", "\"/private\"", "A secret", "\"bearer\""] {
+            assert!(body.contains(part), "{part} is not in {body}");
+        }
+        assert_eq!(test_router().check(), Ok(()));
     }
 
     #[test]

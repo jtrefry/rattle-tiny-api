@@ -7,9 +7,10 @@ Follow Axum. Use SOLID inside that shape. Keep ports in this framework and proto
 - Build a `Router`. Attach routes with `get`, `post`, `put`, and `delete`.
 - Write handlers as functions. Handlers take extractors and return a type that becomes a response.
 - Pull request data with `Path`, `Query`, `Json`, and `State`.
-- Share app state with `State` and `Router::with_state`.
-- Convert errors into responses.
-- Start the server with `serve`.
+- Share app state with `State`, given to `tiny_api::router`.
+- Return `Result<Json<T>, HttpError>` from handlers. Do not build JSON text by hand.
+- Derive `Schema` on every JSON type. Types and `.doc(...)` make the OpenAPI document.
+- Start the server with `tiny_api::run`.
 - Add cross-cutting work as middleware: limits, timeouts, request ID, logs, Bearer check.
 
 Use the same names as Axum when the Rattle API can match them.
@@ -68,7 +69,7 @@ Bind `BIND_ADDRESS`. Default to `127.0.0.1`, because the server speaks plain HTT
 
 ## Auth
 
-When goal 7 lands, auth fails closed. Missing or bad Bearer keys get `401`.
+Auth fails closed. Every route needs a key unless `.public()` follows it. Missing or bad Bearer keys get `401`.
 
 ## Tests
 
