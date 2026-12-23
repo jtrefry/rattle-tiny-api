@@ -1,43 +1,23 @@
 # Patterns
 
-Follow Axum. Use SOLID inside that shape. Keep ports in this framework and protocol adapters in the library repos.
+The compiler checks what it can: who may call a route, that a route can run, and that nothing panics. Write ordinary code, and keep it that way when you add to the framework.
 
-## Axum shape
+## An API
 
-- Build a `Router`. Attach routes with `get`, `post`, `put`, and `delete`.
-- Write handlers as functions. Handlers take extractors and return a type that becomes a response.
+- List routes in `routes!`. The comment on a route is its documentation. Say `public` only when strangers may call it.
+- Write handlers as functions. They take extractors and return a type that becomes a response.
 - Pull request data with `Path`, `Query`, `Json`, and `State`.
-- Share app state with `State`, given to `tiny_api::router`.
 - Return `Result<Json<T>, HttpError>` from handlers. Do not build JSON text by hand.
-- Derive `Schema` on every JSON type. Types and `.doc(...)` make the OpenAPI document.
-- Start the server with `tiny_api::run`.
-- Add cross-cutting work as middleware: limits, timeouts, request ID, logs, Bearer check.
+- Derive `Schema` on every JSON type.
+- Keep records with `store.read` and `store.write`.
+- Start with `#![never_panics]`, and start the server with `tiny_api::run`.
 
-Use the same names as Axum when the Rattle API can match them.
+## The framework
 
-## SOLID
-
-- Single responsibility: one module for parse, one for routing, one for a handler’s job.
-- Open/closed: add a route, extractor, or middleware. Leave `serve` closed.
-- Liskov substitution: any handler or extractor that meets the trait can stand in for another.
-- Interface segregation: small traits such as extract-from-request and convert-to-response.
-- Dependency inversion: handlers take `State` and traits. An API picks the file or PostgreSQL store at startup with `open_store`.
-
-## Ports and adapters
-
-A port is a trait this framework owns, such as a store or a clock.
-
-An adapter is the code that talks to HTTP, JSON, files, or PostgreSQL.
-
-- Ports stay in this framework.
-- The file and PostgreSQL store adapters stay in this framework.
-- `rattle-http` is the HTTP adapter library: server parse and write, plus the outbound client.
-- `rattle-axum` is the HTTP driving adapter: `serve`, router, handlers.
-- `rattle-postgres` is the database adapter library.
-- HTTP handlers call the ports through `State`.
-- Unit tests use a fake adapter. Integration tests use the real file, database, or HTTP adapter.
-
-Keep the first version small. Add a port when a second adapter or a unit test needs it.
+- One module for each concern. Document each public item.
+- A mistake an app can make should stop the build. If it cannot, make the safe way the default, and give the unsafe one a name to search for.
+- Everything is proved never to panic. A trait object cannot carry that promise, so use an enum or a generic.
+- Settings, timeouts, limits, request IDs, logs, and keys belong here, so that no app can forget them.
 
 ## Crate layout
 
@@ -51,13 +31,11 @@ Prefer pure functions for parse, encode, routing, and JSON so tests need no sock
 
 Return `Result` from parse, IO, and handlers.
 
-Map errors to HTTP status codes at the edge. A bad request must not panic the server.
+Map errors to HTTP status codes at the edge.
 
 ## Reads
 
 Bound header size and body size. Reject oversized requests.
-
-Goal 1 can use fixed caps. Goal 3 makes them config.
 
 ## State
 
@@ -69,15 +47,14 @@ Bind `BIND_ADDRESS`. Default to `127.0.0.1`, because the server speaks plain HTT
 
 ## Auth
 
-Auth fails closed. Every route needs a key unless `.public()` follows it. Missing or bad Bearer keys get `401`.
+Auth fails closed. Every route needs a key unless it says `public`. Missing or bad Bearer keys get `401`.
 
 ## Tests
 
 - Unit tests: `#[test]` functions, `#[cfg(test)]` modules, run with `rattle_test` in `BUILD.bazel`.
-- IO tests: a `#[test]` with `io` clauses can open files or sockets.
-- Integration tests: start the server on a free port, send a request, check the response, then stop.
+- A whole API: `axum::call(&app, &request)` with `Kit::test`, and no network. `rattle-axum` tests the network part.
 
-Every public function gets a unit test. Every served route gets an integration test. A change is done when `bazel test` passes.
+Every public function and every route gets a test. A change is done when `bazel test` passes.
 
 ## Style
 

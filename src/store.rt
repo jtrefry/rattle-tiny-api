@@ -1,72 +1,124 @@
 // Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
-//! Key-value store port.
+//! Records by key, in files, in PostgreSQL, or in memory for tests.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::io;
+use std::path::Path;
+use std::sync::Arc;
 
-/// Read and write byte values by key.
-pub trait Store: Send + Sync {
-    /// Return the stored bytes, or `None` when the key is missing.
-    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error>;
-    /// Write `value` under `key`.
-    fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error>;
-    /// True when the store can serve reads and writes.
-    fn ready(&self) -> Result<(), std::io::Error>;
+use axum::json::{self, FromJson, ToJson};
+use axum::{log, Dict, HttpError, Mutex};
+
+use crate::file_store::FileStore;
+use crate::postgres_store::PostgresStore;
+
+/// Records by key. Clones share the same records.
+///
+/// Keep JSON types with [`Store::read`] and [`Store::write`]:
+///
+/// ```rust
+/// let note: Option<Note> = store.read(&id)?;
+/// store.write(&id, &note)?;
+/// ```
+#[derive(Clone)]
+pub struct Store {
+    place: Arc<Place>,
 }
 
-/// True when `key` is 1 to 64 ASCII letters, digits, `-`, or `_`.
-/// Adapters use the key as a file name or a row id, so this rule also keeps
-/// path traversal out of the file store.
-pub fn valid_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.len() <= 64
-        && key
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+// One type and not a trait: a trait object could not promise not to panic.
+enum Place {
+    Files(FileStore),
+    Postgres(PostgresStore),
+    Memory(Mutex<Dict<String, Vec<u8>>>),
 }
 
-fn lock_error() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::Other, "store lock failed")
-}
+impl Store {
+    /// Records in memory, for tests.
+    pub fn memory() -> Store {
+        Store { place: Arc::new(Place::Memory(Mutex::new(Dict::new()))) }
+    }
 
-/// In-memory store for unit tests.
-pub struct MemoryStore {
-    values: Mutex<HashMap<String, Vec<u8>>>,
-}
+    /// One file for each key, in the folder `root`, which is made if missing.
+    pub fn files(root: &Path) -> io::Result<Store> {
+        Ok(Store { place: Arc::new(Place::Files(FileStore::open(root)?)) })
+    }
 
-impl MemoryStore {
-    /// Empty store.
-    pub fn new() -> MemoryStore {
-        MemoryStore {
-            values: Mutex::new(HashMap::new()),
+    /// Rows of `table`, which is made if missing. It must be a plain lowercase
+    /// name: a letter or `_`, then letters, digits, or `_`.
+    pub fn postgres(config: postgres::Config, table: &str) -> io::Result<Store> {
+        Ok(Store { place: Arc::new(Place::Postgres(PostgresStore::connect(config, table)?)) })
+    }
+
+    /// The bytes under `key`, or `None`. See [`valid_key`].
+    pub fn get(&self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        check(key)?;
+        match self.place.as_ref() {
+            Place::Files(files) => files.get(key),
+            Place::Postgres(rows) => rows.get(key),
+            Place::Memory(values) => Ok(values.lock().get(key).cloned()),
+        }
+    }
+
+    /// Keep `value` under `key`. It is all there after, or not at all.
+    pub fn put(&self, key: &str, value: &[u8]) -> io::Result<()> {
+        check(key)?;
+        match self.place.as_ref() {
+            Place::Files(files) => files.put(key, value),
+            Place::Postgres(rows) => rows.put(key, value),
+            Place::Memory(values) => {
+                values.lock().insert(key.to_string(), value.to_vec());
+                Ok(())
+            }
+        }
+    }
+
+    /// The record under `key`, or `None`. A failure goes to the log, and its
+    /// error is ready to return from a handler.
+    pub fn read<T: FromJson>(&self, key: &str) -> Result<Option<T>, HttpError> {
+        let bytes = self.get(key).map_err(|error| failed(key, &axum::shown(&error)))?;
+        let Some(bytes) = bytes else {
+            return Ok(None);
+        };
+        let value = json::from_slice(&bytes).map_err(|error| failed(key, &axum::shown(&error)))?;
+        json::from_value(&value).map(Some).map_err(|error| failed(key, &axum::shown(&error)))
+    }
+
+    /// Keep `record` under `key`.
+    pub fn write<T: ToJson>(&self, key: &str, record: &T) -> Result<(), HttpError> {
+        let text = json::to_string(&record.to_json()).map_err(|error| failed(key, &axum::shown(&error)))?;
+        self.put(key, text.as_bytes()).map_err(|error| failed(key, &axum::shown(&error)))
+    }
+
+    /// Whether the store can be read and written.
+    pub fn ready(&self) -> io::Result<()> {
+        match self.place.as_ref() {
+            Place::Files(files) => files.ready(),
+            Place::Postgres(rows) => rows.ready(),
+            Place::Memory(_) => Ok(()),
         }
     }
 }
 
-impl Default for MemoryStore {
-    fn default() -> MemoryStore {
-        MemoryStore::new()
+fn failed(key: &str, why: &str) -> HttpError {
+    log(&format!("store: {key}: {why}"));
+    HttpError::internal("store failed")
+}
+
+fn check(key: &str) -> io::Result<()> {
+    if valid_key(key) {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid key"))
     }
 }
 
-impl Store for MemoryStore {
-    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error> {
-        let values = self.values.lock().map_err(|_| lock_error())?;
-        Ok(values.get(key).cloned())
-    }
-
-    fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error> {
-        let mut values = self.values.lock().map_err(|_| lock_error())?;
-        values.insert(key.to_string(), value.to_vec());
-        Ok(())
-    }
-
-    fn ready(&self) -> Result<(), std::io::Error> {
-        let _ = self.values.lock().map_err(|_| lock_error())?;
-        Ok(())
-    }
+/// True when `key` is 1 to 64 ASCII letters, digits, `-`, or `_`. A key may
+/// be a file name or a row id, so this rule also keeps path traversal out.
+pub fn valid_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 #[cfg(test)]
@@ -79,13 +131,27 @@ mod tests {
         assert!(!valid_key(""));
         assert!(!valid_key("../etc"));
         assert!(!valid_key("has space"));
+        assert!(!valid_key(&"a".repeat(65)));
     }
 
     #[test]
-    fn memory_store_round_trips() {
-        let store = MemoryStore::new();
-        store.put("a", b"hello").unwrap();
-        assert_eq!(store.get("a").unwrap(), Some(b"hello".to_vec()));
-        assert_eq!(store.get("missing").unwrap(), None);
+    fn records_round_trip_in_memory() {
+        let store = Store::memory();
+        let clone = store.clone();
+        store.write("a", &vec![1i64, 2]).unwrap();
+        assert_eq!(clone.read::<Vec<i64>>("a").unwrap(), Some(vec![1, 2]));
+        assert_eq!(clone.read::<Vec<i64>>("missing").unwrap(), None);
+        assert_eq!(store.get("a").unwrap(), Some(b"[1,2]".to_vec()));
+        assert!(store.ready().is_ok());
+    }
+
+    #[test]
+    fn a_record_of_another_shape_or_a_bad_key_fails() {
+        let store = Store::memory();
+        store.write("a", &"text".to_string()).unwrap();
+        let error = store.read::<Vec<i64>>("a").unwrap_err();
+        assert_eq!((error.status().as_u16(), error.message()), (500, "store failed"));
+        assert_eq!(store.put("../x", b"no").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(store.get("../x").unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
 }

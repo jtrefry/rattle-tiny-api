@@ -4,9 +4,10 @@
 - Develop on the Linux VM. Build and run there.
 - Work on a branch. Commit and push only when asked.
 - One change at a time. Leave a working framework.
-- Follow Axum names and app patterns: `Router`, handlers, extractors, `State`, `serve`.
+- Follow Axum names where the two do the same thing: handlers, extractors, `State`. Routes are one `routes!` table.
+- The library is proved never to panic. Do not add `proved = False` outside tests, or a trait object, which cannot carry the promise.
 - Keep libraries minimal. Leave names and layout ready to grow toward the matching Axum crates.
-- Use SOLID in that Axum shape. Keep ports in this framework. Put reusable adapters in `rattle-http`, `rattle-axum`, and `rattle-postgres`.
+- Put reusable parts in `rattle-http`, `rattle-axum`, and `rattle-postgres`.
 - Use the Rust dialect, Bazel, and MIT headers: copyright 2026 James Trefry.
 - Return `Result` from parse, IO, and handlers. Map errors to HTTP responses.
 - Bound header and body reads. Share state through `State`. Listen on `BIND_ADDRESS`, default `127.0.0.1`, and `PORT`, default `8080`.
