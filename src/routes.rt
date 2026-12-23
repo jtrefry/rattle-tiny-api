@@ -1,0 +1,80 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! The routes of an API.
+
+use axum::http::Response;
+use axum::json::Value;
+use axum::{bearer_token, token_allowed, Call, HttpError, Json, Service, State};
+
+use crate::kit::Kit;
+
+/// An API. Implement it on the app's state, for [`routes!`](crate::routes).
+pub trait Api {
+    /// Its name, in the document.
+    const TITLE: &'static str;
+    /// Its version, in the document.
+    const VERSION: &'static str;
+
+    /// Its settings and store.
+    fn kit(&self) -> &Kit;
+}
+
+/// The routes of an API. Each one needs one of the `API_KEYS`, unless it says
+/// `public`:
+///
+/// ```rust
+/// routes! { App {
+///     /// Read a note
+///     GET "/notes/{id}" => note,
+///     /// Write a note
+///     PUT "/notes/{id}" => save,
+/// } }
+/// ```
+///
+/// Three public routes come with it: `GET /health` says that the process
+/// answers, `GET /ready` that the store does too, and `GET /openapi.json`
+/// describes every route from its comment and its handler's types.
+///
+/// See [`axum::routes!`](axum::routes) for what stops the build.
+#[macro_export]
+macro_rules! routes {
+    ($state:ty { $($routes:tt)* }) => {
+        $crate::axum::service! { $state, keyed, $crate::guard, {
+            /// Whether the process answers
+            GET "/health" public => $crate::health,
+            /// Whether the store can be read and written
+            GET "/ready" public => $crate::ready::<$state>,
+            /// This document
+            GET "/openapi.json" public => $crate::document::<$state>,
+            $($routes)*
+        } }
+    };
+}
+
+/// What runs before every call, for [`routes!`](crate::routes): without a
+/// good key, only public routes answer.
+pub fn guard<A: Api>(app: &A, call: &mut Call) -> Option<Response> {
+    call.always("X-Content-Type-Options", "nosniff");
+    call.always("Cache-Control", "no-store");
+    let keys = &app.kit().config.api_keys;
+    if !bearer_token(call.request()).is_some_and(|token| token_allowed(token, keys)) {
+        call.lock();
+    }
+    None
+}
+
+/// `GET /health`.
+pub fn health() -> &'static str {
+    "ok"
+}
+
+/// `GET /ready`.
+pub fn ready<A: Api>(State(app): State<A>) -> Result<&'static str, HttpError> {
+    app.kit().store.ready().map(|()| "ok").map_err(|_| HttpError::unavailable("store is not ready"))
+}
+
+/// `GET /openapi.json`.
+pub fn document<A: Api + Service>() -> Json<Value> {
+    Json(axum::api::<A>().openapi(A::TITLE, A::VERSION))
+}

@@ -1,0 +1,108 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! A whole API, in memory.
+
+use axum::http::{HeaderMap, Method, Request, Uri, Version};
+use axum::json::{self, FromJson, Schema, ToJson};
+use axum::{call, HttpError, Json, Path, State};
+
+use crate::{routes, serve_config, Api, Config, Kit};
+
+#[derive(Clone)]
+struct App {
+    kit: Kit,
+}
+
+impl Api for App {
+    const TITLE: &'static str = "Notes";
+    const VERSION: &'static str = "1.2.3";
+
+    fn kit(&self) -> &Kit {
+        &self.kit
+    }
+}
+
+#[derive(FromJson, ToJson, Schema)]
+struct Note {
+    /// Plain text.
+    text: String,
+}
+
+fn note(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
+    app.kit.store.read(&id)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+}
+
+fn save(State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
+    app.kit.store.write(&id, &note)?;
+    Ok(Json(note))
+}
+
+routes! { App {
+    /// Read a note
+    GET "/notes/{id}" => note,
+    /// Write a note
+    PUT "/notes/{id}" => save,
+} }
+
+fn ask(app: &App, method: Method, path: &str, key: Option<&str>, body: &str) -> (u16, String) {
+    let mut headers = HeaderMap::new();
+    headers.append("Content-Type", "application/json").unwrap();
+    if let Some(key) = key {
+        headers.append("Authorization", format!("Bearer {key}")).unwrap();
+    }
+    let request = Request::new(method, Uri::parse(path).unwrap(), Version::Http11, headers, body.as_bytes().to_vec());
+    let response = call(app, &request);
+    assert_eq!(response.headers().get("x-content-type-options"), Some("nosniff"));
+    (response.status().as_u16(), String::from_utf8(response.body().to_vec()).unwrap())
+}
+
+fn app() -> App {
+    App { kit: Kit::test("test-key") }
+}
+
+#[test]
+fn a_note_is_kept_and_read() {
+    let (app, key) = (app(), Some("test-key"));
+    let note = r#"{"text":"hi"}"#;
+    assert_eq!(ask(&app, Method::Get, "/notes/1", key, ""), (404, r#"{"error":"no such note"}"#.to_string()));
+    assert_eq!(ask(&app, Method::Put, "/notes/1", key, note), (200, note.to_string()));
+    assert_eq!(ask(&app, Method::Get, "/notes/1", key, ""), (200, note.to_string()));
+    assert_eq!(ask(&app, Method::Put, "/notes/1", key, "{}").0, 422);
+}
+
+#[test]
+fn only_the_three_public_routes_answer_without_a_key() {
+    let app = app();
+    for path in ["/health", "/ready", "/openapi.json"] {
+        assert_eq!(ask(&app, Method::Get, path, None, "").0, 200, "{path}");
+    }
+    for key in [None, Some("wrong"), Some("")] {
+        for path in ["/notes/1", "//notes/1", "/missing"] {
+            assert_eq!(ask(&app, Method::Get, path, key, "").0, 401, "{path}");
+        }
+    }
+    let mut closed = Config::new();
+    closed.api_keys = Vec::new();
+    let mut kit = Kit::test("");
+    kit.config = std::sync::Arc::new(closed);
+    assert_eq!(ask(&App { kit }, Method::Get, "/notes/1", Some(""), "").0, 401);
+}
+
+#[test]
+fn the_document_lists_every_route() {
+    let (_, document) = ask(&app(), Method::Get, "/openapi.json", None, "");
+    assert!(json::from_str(&document).is_ok());
+    for part in ["\"/health\"", "\"/ready\"", "\"/openapi.json\"", "\"/notes/{id}\"", "Write a note", "Plain text.", "\"bearer", "Notes", "1.2.3"] {
+        assert!(document.contains(part), "{part} is not in {document}");
+    }
+}
+
+#[test]
+fn serve_config_copies_limits_and_connection_cap() {
+    let mut config = Config::new();
+    config.max_connections = 7;
+    let serve = serve_config(&config);
+    assert_eq!(serve.max_connections, 7);
+    assert_eq!(serve.timeout, config.timeout);
+}

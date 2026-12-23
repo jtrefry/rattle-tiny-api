@@ -3,13 +3,10 @@
 
 //! PostgreSQL store adapter.
 
-use std::sync::Mutex;
-
+use axum::Mutex;
 use postgres::{Client, Config};
 
-use crate::store::{valid_key, Store};
-
-/// Store that keeps byte values as text rows in one table the app names.
+/// Text rows in one table the app names. [`Store`](crate::Store) checks keys.
 pub struct PostgresStore {
     config: Config,
     table: String,
@@ -42,12 +39,12 @@ impl PostgresStore {
     /// and retries once on a fresh one, so a database restart does not leave
     /// the store broken for the life of the process.
     fn query(&self, sql: &str, params: &[&str]) -> Result<Vec<postgres::Row>, std::io::Error> {
-        let mut slot = self.client.lock().map_err(|_| lock_error())?;
+        let mut slot = self.client.lock();
         for attempt in 0..2 {
             if slot.is_none() {
                 *slot = Some(Client::connect(&self.config).map_err(to_io)?);
             }
-            let client = slot.as_mut().ok_or_else(lock_error)?;
+            let client = slot.as_mut().ok_or_else(no_connection)?;
             match client.query_params(sql, params) {
                 Ok(rows) => return Ok(rows),
                 Err(postgres::Error::Io(error)) => {
@@ -59,15 +56,10 @@ impl PostgresStore {
                 Err(error) => return Err(to_io(error)),
             }
         }
-        Err(lock_error())
+        Err(no_connection())
     }
-}
 
-impl Store for PostgresStore {
-    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error> {
-        if !valid_key(key) {
-            return Err(invalid("invalid key"));
-        }
+    pub fn get(&self, key: &str) -> Result<Option<Vec<u8>>, std::io::Error> {
         let sql = format!("SELECT body FROM {} WHERE id = $1", self.table);
         let rows = self.query(&sql, &[key])?;
         Ok(rows
@@ -77,10 +69,7 @@ impl Store for PostgresStore {
             .map(String::into_bytes))
     }
 
-    fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error> {
-        if !valid_key(key) {
-            return Err(invalid("invalid key"));
-        }
+    pub fn put(&self, key: &str, value: &[u8]) -> Result<(), std::io::Error> {
         let body = std::str::from_utf8(value).map_err(|_| invalid("value must be UTF-8"))?;
         let sql = format!(
             "INSERT INTO {} (id, body) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body",
@@ -90,7 +79,7 @@ impl Store for PostgresStore {
         Ok(())
     }
 
-    fn ready(&self) -> Result<(), std::io::Error> {
+    pub fn ready(&self) -> Result<(), std::io::Error> {
         self.query("SELECT 1", &[])?;
         Ok(())
     }
@@ -110,12 +99,12 @@ fn invalid(message: &str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, message.to_string())
 }
 
-fn lock_error() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::Other, "store lock failed")
+fn no_connection() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Other, "no database connection")
 }
 
 fn to_io(error: postgres::Error) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::Other, error.to_string())
+    std::io::Error::new(std::io::ErrorKind::Other, axum::shown(&error))
 }
 
 #[cfg(test)]
@@ -166,12 +155,5 @@ mod tests {
         assert_eq!(store.get("pg-item-2").unwrap(), Some(body.to_vec()));
         store.ready().unwrap();
         assert_eq!(store.get("pg-item-2").unwrap(), Some(body.to_vec()));
-    }
-
-    #[test]
-    fn postgres_store_rejects_a_bad_key() {
-        let store = PostgresStore::connect(test_config(), "tiny_test").unwrap();
-        let error = store.put("../x", b"no").unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     }
 }

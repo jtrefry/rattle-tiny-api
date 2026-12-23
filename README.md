@@ -1,8 +1,8 @@
 # Rattle Tiny API
 
-A small, generic framework for building HTTP APIs in [Rattle](https://github.com/anthropics/rattle). Axum is the guide for the shape: routes, handlers, extractors, and a `serve` entry point.
+A small, generic framework for building HTTP APIs in [Rattle](https://github.com/anthropics/rattle). Handlers and extractors have the shape of Axum. Routes are one table that the compiler checks.
 
-The framework bundles what every API needs on top of `rattle-axum`, `rattle-http`, `rattle-json`, `rattle-postgres`, and `rattle-crypto`: config, JSON errors, size limits and timeouts, request IDs and logs, a store port with file and PostgreSQL adapters, OpenAPI, Bearer API keys, an outbound HTTP client, readiness and graceful shutdown, and Cloud Run packaging. An API project depends on this repo and adds only its own routes and records.
+The framework bundles what every API needs on top of `rattle-axum`, `rattle-http`, `rattle-json`, `rattle-postgres`, and `rattle-crypto`: config, JSON errors, size limits and timeouts, request IDs and logs, a store in files or PostgreSQL, OpenAPI, Bearer API keys, a typed client for other APIs, readiness and graceful shutdown, and Cloud Run packaging. An API project depends on this repo and adds only its own routes and records.
 
 This repo holds no app-specific code and no sample app. It builds a Bazel library, `@rattle_tiny_api//:tiny_api`. Apps such as Rattle Trail keep their own routes and records in their own repos.
 
@@ -11,7 +11,7 @@ This repo holds no app-specific code and no sample app. It builds a Bazel librar
 14/16 goals complete (88%)
 
 - [x] 1. Serve HTTP with a health route
-- [x] 2. Router, handlers, extractors, responses, state
+- [x] 2. Routes, handlers, extractors, responses, state
 - [x] 3. Config, structured errors, size limits, timeouts
 - [x] 4. Request log and request ID
 - [x] 5. File system and a file-backed store
@@ -69,7 +69,7 @@ Treat this repository as a learning project.
 
 Standing rules for every change:
 
-- Follow Axum’s interface as the design guide.
+- Follow Axum's interface where the two do the same thing.
 - Keep dependencies minimal. Use Rattle and its standard library.
 - Favor efficiency and speed in the server, the handlers, and the build.
 - Make the code easy for an AI to extend.
@@ -79,7 +79,7 @@ Standing rules for every change:
 Implement in this order:
 
 1. Serve HTTP on x86-64 Linux, with a health route and a `serve` entry point.
-2. Add an Axum-shaped router, handlers, extractors, responses, and shared state.
+2. Add routes, handlers, extractors, responses, and shared state.
 3. Load config, return structured errors, and enforce request size limits and timeouts.
 4. Log requests and attach a request ID.
 5. Read and write the file system, with a file-backed store.
@@ -91,7 +91,7 @@ Implement in this order:
 11. Host the API on GCP Cloud Run with HTTPS.
 12. Export the framework as a Bazel library target, so another API repo can depend on it instead of copying it.
 13. Remove the sample app routes, so the framework holds only generic code.
-14. Add `list` and `delete` to the store port and to the file, memory, and PostgreSQL adapters.
+14. Add `list` and `delete` to `Store`, for files, memory, and PostgreSQL.
 15. Write a guide for building a new API on the framework: wiring config, a store, routes, auth, and OpenAPI.
 16. Tag a GitHub release that API repos can pin with Bazel.
 
@@ -101,15 +101,30 @@ Each change should leave a working framework other API repos can build on. On Cl
 
 ## Use
 
-Depend on `@rattle_tiny_api//:tiny_api` from the API's `BUILD.bazel`, build a router with the API's own routes, and call `tiny_api::run`:
+Depend on `@rattle_tiny_api//:tiny_api` from the API's `BUILD.bazel`, with `const_eval = True` on the binary. Copy `proofs/Lib.antt` from this repo into the API's `proofs` folder: with it, the compiler proves ordinary code by itself. This is a whole API:
 
 ```rust
-use std::sync::Arc;
-use json::{FromJson, Schema, ToJson};
-use tiny_api::axum::{HttpError, Json, Path, State};
-use tiny_api::{documented, open_store, router, run, Config, Store};
+#![dialect(Rust)]
+#![never_panics]
 
-type App = Arc<dyn Store>;
+use std::process::ExitCode;
+use json::{FromJson, Schema, ToJson};
+use tiny_api::axum::{self, HttpError, Json, Path, State};
+use tiny_api::{routes, run, Api, Kit};
+
+#[derive(Clone)]
+struct App {
+    kit: Kit,
+}
+
+impl Api for App {
+    const TITLE: &'static str = "Notes";
+    const VERSION: &'static str = "1.0.0";
+
+    fn kit(&self) -> &Kit {
+        &self.kit
+    }
+}
 
 #[derive(FromJson, ToJson, Schema)]
 struct Note {
@@ -117,30 +132,40 @@ struct Note {
     text: String,
 }
 
-fn save(State(store): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
-    store.put(&id, note.text.as_bytes()).map_err(|_| HttpError::internal("store failed"))?;
+fn note(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
+    app.kit.store.read(&id)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+}
+
+fn save(State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
+    app.kit.store.write(&id, &note)?;
     Ok(Json(note))
 }
 
-fn main() -> std::io::Result<()> {
-    let config = Config::from_env()?;
-    let store = open_store(&config, "notes")?;
-    let api = router(&config, store.clone(), store).put("/notes/{id}", save).doc("Write a note");
-    run(&config, documented(api, "Notes", "1.0.0"))
+routes! { App {
+    /// Read a note
+    GET "/notes/{id}" => note,
+    /// Write a note
+    PUT "/notes/{id}" => save,
+} }
+
+fn main() -> ExitCode {
+    axum::exit(Kit::from_env("notes").and_then(|kit| run(App { kit })))
 }
 ```
 
-Every route needs one of the `API_KEYS`, unless `.public()` follows it. The types and `.doc(...)` are the API's documentation: nothing lists the routes twice.
+Every route needs one of the `API_KEYS`, unless it says `public` after its path. The comments and types are the API's documentation: nothing lists the routes twice.
+
+`#![never_panics]` makes the compiler prove that no code in the API can crash it. This library and those below it are proved the same way. What to write in place of an index, an `unwrap`, or a standard `Mutex` is in the [`rattle-axum` README](https://github.com/jtrefry/rattle-axum#in-place-of-the-standard-library).
 
 The framework provides:
 
-- `Config::from_env` for the settings below
+- `Kit::from_env`, which reads the settings below and opens the store. `Kit::test(key)` is for tests, with a store in memory
 - `run`, which listens on `BIND_ADDRESS` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
-- `Store`, a key-value port, with `FileStore`, `PostgresStore`, and `MemoryStore` for tests. `open_store` picks PostgreSQL when `PGHOST` is set. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
-- `HttpClient`, an outbound port, with `HttpAdapter` and `MemoryHttp` for tests
-- `router`, which needs a key on every route that is not `.public()`, with `/health` and `/ready` built in
-- `documented`, which adds `/openapi.json`, an OpenAPI 3.1 document made from the handlers' types
+- `Store`, records by key, in PostgreSQL when `PGHOST` is set and otherwise in files. `read` and `write` keep JSON types, and their errors are ready to return. A write is all there or not at all, even after a crash. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
+- `routes!`, which needs a key on every route that is not `public`, with `/health`, `/ready`, and `/openapi.json` built in. The last is an OpenAPI 3.1 document made from the handlers' types
 - `axum::HttpError` for `{"error":"..."}` answers, such as `HttpError::not_found("no such note")`
+- `axum::Remote`, a typed client for another JSON API
+- `axum::call(&app, &request)`, which answers a request in a test, with no network
 - Request IDs on `x-request-id`, a request log on stderr, Bearer keys, size limits, a whole-request deadline, a connection cap, and HEAD on GET routes, all from `rattle-axum`
 
 Config comes from the environment:
@@ -177,8 +202,6 @@ git clone https://github.com/jtrefry/rattle-json.git
 git clone https://github.com/jtrefry/rattle-postgres.git
 git clone https://github.com/jtrefry/rattle-crypto.git
 ```
-
-On the VM those folders live under `/home/j`.
 
 Build the Rattle compiler in the `rattle` clone before the first app build. See the [Rattle README](https://github.com/anthropics/rattle).
 

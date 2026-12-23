@@ -2,7 +2,7 @@
 
 Rattle Tiny API is a generic framework for HTTP APIs, built as a Bazel library. It holds no app or sample routes. Each API lives in its own repo and depends on it. Cloud Run terminates HTTPS.
 
-This folder records the system layout, the library split, and the coding patterns. The patterns follow Axum: `Router`, handlers, extractors, `State`, and `serve`.
+This folder records the system layout, the library split, and the coding patterns. Handlers, extractors, and `State` follow Axum. Routes are one table that the compiler checks.
 
 Diagrams use Mermaid. Leave the theme unset. Use `fill:none`, stroke only, and no label `color`. That keeps the lines readable in light and dark themes.
 
@@ -29,7 +29,7 @@ flowchart TB
     class client,cloudRun,app,tiny,axum,http,json,postgres,db box
 ```
 
-The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, `rattle-postgres`, and `rattle-crypto`, which holds SHA-256, HMAC, PBKDF2, and constant-time comparison for the other two. An API's store is the file store unless `PGHOST` is set.
+The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, `rattle-postgres`, and `rattle-crypto`, which holds SHA-256, HMAC, PBKDF2, and constant-time comparison for the other two. An API's records are in files unless `PGHOST` is set.
 
 ## Libraries
 
@@ -60,34 +60,37 @@ flowchart LR
     client[Client]
     cloudRun[Cloud Run]
     serve[serve]
-    router[Router]
+    routes[Route table]
     handler[Handler]
     response[Response]
-    client --> cloudRun --> serve --> router --> handler --> response
+    client --> cloudRun --> serve --> routes --> handler --> response
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,serve,router,handler,response box
+    class client,cloudRun,serve,routes,handler,response box
 ```
 
-`serve` accepts connections. `rattle-http` parses the request. `rattle-axum` routes it. The handler returns a response. `rattle-http` writes it.
+`serve` accepts connections. `rattle-http` parses the request. `rattle-axum` checks the key and finds the route. The handler returns a response. `rattle-http` writes it.
 
-## Ports and adapters
+## Records and other APIs
 
 ```mermaid
 flowchart LR
-    httpAdapter[HTTP adapter]
     handler[Handler]
-    port[Port]
-    store[File or Postgres adapter]
-    outbound[HTTP client adapter]
-    httpAdapter --> handler
-    handler --> port
-    port --> store
-    port --> outbound
+    store[Store]
+    files[Files]
+    postgres[PostgreSQL]
+    memory[Memory, in tests]
+    remote[Remote]
+    other[Another API]
+    handler --> store
+    handler --> remote --> other
+    store --> files
+    store --> postgres
+    store --> memory
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class httpAdapter,handler,port,store,outbound box
+    class handler,store,files,postgres,memory,remote,other box
 ```
 
-Handlers depend on ports. Adapters implement those ports. Ports live in this framework, along with the file and PostgreSQL store adapters. Protocol adapters live in the library repos.
+`Store` is one type with three places to keep records, chosen at startup. It is not a trait: a trait object cannot carry the proof that a call never panics. `Remote`, in `rattle-axum`, is the typed client for another JSON API.
 
 ## Tests
 
@@ -107,12 +110,13 @@ Unit tests cover parse, routing, and handlers. Integration tests start a server 
 Local Bazel builds use sibling clones under one parent folder:
 
 ```
-/home/j/rattle/rattle
-/home/j/rattle-tiny-api
-/home/j/rattle-http
-/home/j/rattle-axum
-/home/j/rattle-json
-/home/j/rattle-postgres
+rattle/rattle
+rattle-tiny-api
+rattle-http
+rattle-axum
+rattle-json
+rattle-postgres
+rattle-crypto
 ```
 
 `MODULE.bazel` uses `local_path_override` for the compiler and for each sibling library.

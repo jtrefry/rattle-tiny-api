@@ -11,17 +11,30 @@ DEPS = [
 
 rattle_library(
     name = "tiny_api",
+    const_eval = True,
+    # A test that fails has to panic. The library itself may not.
+    unproved_tests = [
+        "tests",
+        "config-tests",
+        "file_store-tests",
+        "postgres_store-tests",
+        "store-tests",
+    ],
     deps = DEPS,
 )
 
 rattle_test(
     name = "tiny_api_test",
+    const_eval = True,
     size = "small",
     crate = ":tiny_api",
+    # Only the test modules above go unproved. `:tiny_api` is proved in full.
+    proved = False,
 )
 
 rattle_library(
     name = "tiny_api_unproved",
+    const_eval = True,
     proved = False,
     deps = DEPS,
 )
