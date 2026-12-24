@@ -1,0 +1,12 @@
+# Copyright 2026 James Trefry
+# SPDX-License-Identifier: MIT
+
+name: Check the pinned libraries
+description: Fail in seconds, before a long build, when the pinned rattle-* commits do not fit together.
+
+runs:
+  using: composite
+  steps:
+    - name: Check that the pinned libraries fit together
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../../../scripts/pins.py" check
