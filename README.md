@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="#a-whole-api">See a whole API</a> · <a href="#try-it">Try it</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
+  <a href="#a-whole-api">See a whole API</a> · <a href="https://rattletrail.com"><b>Play the showcase</b></a> · <a href="#try-it">Try it</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
 </p>
 
 ---
@@ -127,7 +127,9 @@ It is small enough for an agent to hold in its head: a table of routes, plain fu
 
 ## Used by a real app
 
-[Rattle Trail](https://github.com/jtrefry/rattle-trail), a multiplayer 3D game, keeps its accounts, passkeys, scores, and collectible snakes in an API built on this framework. It has 19 routes of its own in a 1 MB program, and is proved never to panic from `main` down.
+[![A hiker on a forest path at a coiled golden rattlesnake, with a red ring that shows how far it can bite.](https://raw.githubusercontent.com/jtrefry/rattle-trail/main/docs/images/trail.jpg)](https://rattletrail.com)
+
+**[Play it now](https://rattletrail.com)**, free in your browser. [Rattle Trail](https://github.com/jtrefry/rattle-trail), a multiplayer 3D game, is the showcase for this framework. It keeps its accounts, passkeys, scores, and collectible snakes in an API built on this framework. That API has 20 routes of its own in a 1 MB program, and is proved never to panic from `main` down.
 
 ## Try it
 
@@ -223,7 +225,7 @@ The API speaks HTTP. Something in front of it, such as Cloud Run or Caddy, speak
 | [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) | JSON APIs: keys, a store, OpenAPI |
 | [rattle-axum](https://github.com/jtrefry/rattle-axum) | The routes, extractors, WebSockets, and server under both |
 | [rattle-http](https://github.com/jtrefry/rattle-http), [rattle-json](https://github.com/jtrefry/rattle-json), [rattle-crypto](https://github.com/jtrefry/rattle-crypto), [rattle-postgres](https://github.com/jtrefry/rattle-postgres), [rattle-gzip](https://github.com/jtrefry/rattle-gzip) | The parts, each usable alone |
-| [rattle-trail](https://github.com/jtrefry/rattle-trail) | A multiplayer 3D game built on all of it |
+| [rattle-trail](https://github.com/jtrefry/rattle-trail) | The showcase: a multiplayer 3D game. [Play it now](https://rattletrail.com) |
 
 [Goals and progress](docs/goals.md): 14 of 16 done. Next are listing and deleting records, and tagged releases. To work on the framework itself, start with [AGENTS.md](AGENTS.md), [the architecture](docs/architecture/README.md), and [the library plan](docs/plans/libraries.md).
 
