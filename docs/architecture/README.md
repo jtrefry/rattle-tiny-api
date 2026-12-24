@@ -29,7 +29,7 @@ flowchart TB
     class client,cloudRun,app,tiny,axum,http,json,postgres,db box
 ```
 
-The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, `rattle-postgres`, and `rattle-crypto`, which holds SHA-256, HMAC, PBKDF2, and constant-time comparison for the other two. An API's records are in files unless `PGHOST` is set.
+The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, `rattle-postgres`, `rattle-gzip`, which compresses WebSocket messages, and `rattle-crypto`, which holds SHA-256, HMAC, PBKDF2, and constant-time comparison. An API's records are in files unless `PGHOST` is set.
 
 ## Libraries
 
@@ -41,14 +41,16 @@ flowchart TB
     json[rattle-json]
     postgres[rattle-postgres]
     crypto[rattle-crypto]
+    gzip[rattle-gzip]
     app --> axum
     app --> json
     app --> postgres
     axum --> http
     axum --> crypto
+    axum --> gzip
     postgres --> crypto
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class app,axum,http,json,postgres,crypto box
+    class app,axum,http,json,postgres,crypto,gzip box
 ```
 
 Each library is its own repository. The framework depends on them. Libraries depend downward.
@@ -117,6 +119,7 @@ rattle-axum
 rattle-json
 rattle-postgres
 rattle-crypto
+rattle-gzip
 ```
 
 `MODULE.bazel` uses `local_path_override` for the compiler and for each sibling library.
