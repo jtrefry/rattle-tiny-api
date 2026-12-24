@@ -16,7 +16,7 @@ Use Rattle Tiny API for JSON APIs. For pages, sign-in, and browser apps, use Rat
 - The app is a `Clone` struct that holds a `Kit` and implements `Api`. `tiny_api::routes!` adds `/health`, `/ready`, and `/openapi.json`, so do not write those.
 - Every route needs an API key. Write `public` on one only when strangers may call it.
 - Derive `FromJson`, `ToJson`, and `Schema` for bodies. Return `Result<Json<T>, HttpError>`. Do not build JSON by hand.
-- Keep records with `kit.store.read` and `kit.store.write`. The store cannot list or delete yet.
+- Keep records with `kit.store.read`, `write`, `delete`, and `list(prefix, after, limit)`. Start the key of a record that belongs to somebody with their id, such as `ana-1`, so that `list("ana-", "", 50)` finds theirs and nobody else's.
 - Test handlers with `axum::call(&app, &request)` and `Kit::test("key")`, with no network.
 
 ## Docs

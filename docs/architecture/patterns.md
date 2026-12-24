@@ -9,7 +9,7 @@ The compiler checks what it can: who may call a route, that a route can run, and
 - Pull request data with `Path`, `Query`, `Json`, and `State`.
 - Return `Result<Json<T>, HttpError>` from handlers. Do not build JSON text by hand.
 - Derive `Schema` on every JSON type.
-- Keep records with `store.read` and `store.write`.
+- Keep records with `store.read`, `write`, `delete`, and `list`.
 - Start with `#![never_panics]`, and start the server with `tiny_api::run`.
 
 ## The framework

@@ -5,7 +5,7 @@
 
 - `Kit::from_env`, which reads the settings below and opens the store. `Kit::test(key)` is for tests, with a store in memory
 - `run`, which listens on `BIND_ADDRESS` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
-- `Store`, records by key, in PostgreSQL when `PGHOST` is set and otherwise in files. `read` and `write` keep JSON types, and their errors are ready to return. A write is all there or not at all, even after a crash. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
+- `Store`, records by key, in PostgreSQL when `PGHOST` is set and otherwise in files. `read` and `write` keep JSON types, and their errors are ready to return. A write is all there or not at all, even after a crash. `delete` says whether there was a record. `list(prefix, after, limit)` gives a page of keys in order: `after` is the last key of the page before, or `""`. In files it reads the names of the whole folder, so use PostgreSQL for many thousands of records. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
 - `routes!`, which needs a key on every route that is not `public`, with `/health`, `/ready`, and `/openapi.json` built in. The last is an OpenAPI 3.1 document made from the handlers' types
 - `axum::HttpError` for `{"error":"..."}` answers, such as `HttpError::not_found("no such note")`
 - `axum::Remote`, a typed client for another JSON API

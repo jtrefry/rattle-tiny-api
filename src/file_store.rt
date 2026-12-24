@@ -45,6 +45,28 @@ impl FileStore {
         fs::rename(&new, self.root.join(key))
     }
 
+    pub fn remove(&self, key: &str) -> io::Result<bool> {
+        let _guard = self.lock.lock();
+        match fs::remove_file(self.root.join(key)) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Every key, in no order. This reads the whole folder.
+    pub fn keys(&self) -> io::Result<Vec<String>> {
+        let _guard = self.lock.lock();
+        let mut keys = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            // Anything else, such as a write that a crash cut short, is not a record.
+            if let Some(name) = entry?.file_name().to_str().filter(|name| crate::valid_key(name)) {
+                keys.push(name.to_string());
+            }
+        }
+        Ok(keys)
+    }
+
     pub fn ready(&self) -> io::Result<()> {
         if fs::exists(&self.root)? {
             Ok(())
