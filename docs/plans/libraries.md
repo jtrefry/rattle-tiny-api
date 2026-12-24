@@ -88,6 +88,7 @@ parent/
   rattle-json
   rattle-postgres
   rattle-crypto
+  rattle-gzip
 ```
 
 `rattle-tiny-api` is the framework library. Its modules are config, errors, ports, store adapters, OpenAPI helpers, and `run`. It holds no routes of its own.

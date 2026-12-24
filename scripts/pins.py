@@ -13,6 +13,8 @@ They fit when every pin is on its library's main, and is at least as new as
 the commit that each other pinned library was itself tested with. That takes
 seconds, and needs no compiler. It cannot see that a newer library broke an
 older one, so it notes each library that was tested with older commits.
+It also fails when README.md says how to clone the libraries, and leaves out
+one that MODULE.bazel needs: a newcomer's first build would stop there.
 """
 
 import re
@@ -108,11 +110,26 @@ def check(pins, libraries):
     return problems, notes
 
 
+def left_out(folder):
+    """Libraries that the build needs, and that README.md does not say to clone."""
+    readme, module = folder / "README.md", folder / "MODULE.bazel"
+    if not (readme.is_file() and module.is_file()):
+        return []
+    text = readme.read_text()
+    told = set(re.findall(r"git clone \S*/rattle-([\w-]+)", text))
+    for names in re.findall(r"for name in ([\w -]+); do git clone", text):
+        told.update(names.split())
+    needed = re.findall(r'path = "\.\./rattle-([\w-]+)"', module.read_text())
+    return [f"README.md does not say to clone rattle-{name}, which MODULE.bazel needs"
+            for name in needed if told and name not in told]
+
+
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command not in ("update", "check") or len(sys.argv) > 3:
         sys.exit(__doc__)
-    path = pin_list(Path(sys.argv[2] if len(sys.argv) > 2 else "."))
+    folder = Path(sys.argv[2] if len(sys.argv) > 2 else ".")
+    path = pin_list(folder)
     text = path.read_text()
     pins = read_pins(text)
     with tempfile.TemporaryDirectory() as scratch:
@@ -130,6 +147,11 @@ def main():
         print(f"note: {note}")
     for problem in problems:
         print(f"error: {problem}")
+    missing = left_out(folder)
+    for problem in missing:
+        print(f"error: {problem}")
+    if missing and not problems:
+        sys.exit(1)
     if problems:
         sys.exit("The pinned libraries do not fit together. Move them all: pins.py update")
     print("the pinned libraries fit together")
