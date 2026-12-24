@@ -21,6 +21,9 @@ use crate::postgres_store::PostgresStore;
 /// let note: Option<Note> = store.read(&id)?;
 /// store.write(&id, &note)?;
 /// ```
+///
+/// A record that belongs to somebody starts with their id, so that
+/// [`Store::list`] finds all of theirs: `ana-1`, `ana-2`.
 #[derive(Clone)]
 pub struct Store {
     place: Arc<Place>,
@@ -73,9 +76,40 @@ impl Store {
         }
     }
 
+    /// Remove the record under `key`, and say whether there was one.
+    pub fn remove(&self, key: &str) -> io::Result<bool> {
+        check(key)?;
+        match self.place.as_ref() {
+            Place::Files(files) => files.remove(key),
+            Place::Postgres(rows) => rows.remove(key),
+            Place::Memory(values) => Ok(values.lock().remove(key).is_some()),
+        }
+    }
+
+    /// The keys that start with `prefix` and come after `after`, in the order
+    /// of their bytes, and at most `limit` of them. Both may be empty.
+    pub fn keys(&self, prefix: &str, after: &str, limit: usize) -> io::Result<Vec<String>> {
+        if !prefix.is_empty() {
+            check(prefix)?;
+        }
+        if !after.is_empty() {
+            check(after)?;
+        }
+        match self.place.as_ref() {
+            Place::Files(files) => Ok(page(files.keys()?, prefix, after, limit)),
+            Place::Postgres(rows) => rows.keys(prefix, after, limit),
+            Place::Memory(values) => {
+                let all = values.lock().keys().cloned().collect();
+                Ok(page(all, prefix, after, limit))
+            }
+        }
+    }
+
     /// The record under `key`, or `None`. A failure goes to the log, and its
-    /// error is ready to return from a handler.
+    /// error is ready to return from a handler. A key that is not valid
+    /// answers `400`, here and in the calls below.
     pub fn read<T: FromJson>(&self, key: &str) -> Result<Option<T>, HttpError> {
+        asked(key)?;
         let bytes = self.get(key).map_err(|error| failed(key, &axum::shown(&error)))?;
         let Some(bytes) = bytes else {
             return Ok(None);
@@ -86,8 +120,31 @@ impl Store {
 
     /// Keep `record` under `key`.
     pub fn write<T: ToJson>(&self, key: &str, record: &T) -> Result<(), HttpError> {
+        asked(key)?;
         let text = json::to_string(&record.to_json()).map_err(|error| failed(key, &axum::shown(&error)))?;
         self.put(key, text.as_bytes()).map_err(|error| failed(key, &axum::shown(&error)))
+    }
+
+    /// Delete the record under `key`, and say whether there was one.
+    pub fn delete(&self, key: &str) -> Result<bool, HttpError> {
+        asked(key)?;
+        self.remove(key).map_err(|error| failed(key, &axum::shown(&error)))
+    }
+
+    /// One page of keys that start with `prefix`, in order. Pass `""` as
+    /// `after` for the first page, then the last key of the page before. A
+    /// page shorter than `limit` is the last one.
+    ///
+    /// ```rust
+    /// let keys = store.list("ana-", "", 50)?;
+    /// ```
+    pub fn list(&self, prefix: &str, after: &str, limit: usize) -> Result<Vec<String>, HttpError> {
+        for part in [prefix, after] {
+            if !part.is_empty() {
+                asked(part)?;
+            }
+        }
+        self.keys(prefix, after, limit).map_err(|error| failed(prefix, &axum::shown(&error)))
     }
 
     /// Whether the store can be read and written.
@@ -100,9 +157,25 @@ impl Store {
     }
 }
 
+fn page(mut keys: Vec<String>, prefix: &str, after: &str, limit: usize) -> Vec<String> {
+    keys.retain(|key| key.starts_with(prefix) && key.as_str() > after);
+    keys.sort_unstable();
+    keys.truncate(limit);
+    keys
+}
+
 fn failed(key: &str, why: &str) -> HttpError {
     log(&format!("store: {key}: {why}"));
     HttpError::internal("store failed")
+}
+
+/// Refuse a key that a caller made up, before it counts as a failure here.
+fn asked(key: &str) -> Result<(), HttpError> {
+    if valid_key(key) {
+        Ok(())
+    } else {
+        Err(HttpError::bad_request("an id is 1 to 64 letters, digits, - or _"))
+    }
 }
 
 fn check(key: &str) -> io::Result<()> {
@@ -122,7 +195,7 @@ pub fn valid_key(key: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -145,12 +218,59 @@ mod tests {
         assert!(store.ready().is_ok());
     }
 
+    /// What every place to keep records must do alike.
+    pub fn lists_and_deletes(store: &Store) {
+        for key in ["b-1", "a-2", "a-10", "a-1", "A-1", "a_1"] {
+            store.write(key, &1i64).unwrap();
+        }
+        assert_eq!(store.list("a-", "", 9).unwrap(), ["a-1", "a-10", "a-2"]);
+        assert_eq!(store.list("a-", "", 2).unwrap(), ["a-1", "a-10"]);
+        assert_eq!(store.list("a-", "a-10", 2).unwrap(), ["a-2"]);
+        assert_eq!(store.list("", "", 9).unwrap(), ["A-1", "a-1", "a-10", "a-2", "a_1", "b-1"]);
+        assert_eq!(store.list("", "b-1", 9).unwrap(), Vec::<String>::new());
+        assert_eq!(store.list("a", "", 0).unwrap(), Vec::<String>::new());
+        assert_eq!(store.keys("a%", "", 9).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(store.keys("", "../x", 9).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+
+        assert_eq!(store.delete("a-1").unwrap(), true);
+        assert_eq!(store.delete("a-1").unwrap(), false);
+        assert_eq!(store.read::<i64>("a-1").unwrap(), None);
+        assert_eq!(store.remove("../x").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        for key in store.list("", "", 9).unwrap() {
+            assert!(store.delete(&key).unwrap());
+        }
+        assert_eq!(store.list("", "", 9).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn memory_lists_and_deletes() {
+        lists_and_deletes(&Store::memory());
+    }
+
+    #[test]
+    fn files_list_and_delete() {
+        let root = std::env::temp_dir().join(format!("tiny-api-list-{}", std::process::id()));
+        let store = Store::files(&root).unwrap();
+        // Left by a crash in the middle of a write: not a record.
+        std::fs::write(root.join("a-3.new"), b"half").unwrap();
+        lists_and_deletes(&store);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn a_record_of_another_shape_or_a_bad_key_fails() {
         let store = Store::memory();
         store.write("a", &"text".to_string()).unwrap();
         let error = store.read::<Vec<i64>>("a").unwrap_err();
         assert_eq!((error.status().as_u16(), error.message()), (500, "store failed"));
+        for refused in [
+            store.read::<i64>("../x").map(|_| ()),
+            store.write("a b", &1i64),
+            store.delete("").map(|_| ()),
+            store.list("", "a.b", 1).map(|_| ()),
+        ] {
+            assert_eq!(refused.unwrap_err().status().as_u16(), 400);
+        }
         assert_eq!(store.put("../x", b"no").unwrap_err().kind(), io::ErrorKind::InvalidInput);
         assert_eq!(store.get("../x").unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }

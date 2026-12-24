@@ -38,7 +38,7 @@ With Rattle Tiny API you do not have to go looking:
 
 use std::process::ExitCode;
 use json::{FromJson, Schema, ToJson};
-use tiny_api::axum::{self, HttpError, Json, Path, State};
+use tiny_api::axum::{self, FromForm, HttpError, Json, Path, Query, State};
 use tiny_api::{routes, run, Api, Kit};
 
 #[derive(Clone)]
@@ -61,6 +61,16 @@ struct Note {
     text: String,
 }
 
+#[derive(FromForm)]
+struct Page {
+    /// The last id of the page before.
+    after: Option<String>,
+}
+
+fn notes(State(app): State<App>, Query(page): Query<Page>) -> Result<Json<Vec<String>>, HttpError> {
+    app.kit.store.list("", &page.after.unwrap_or_default(), 100).map(Json)
+}
+
 fn note(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
     app.kit.store.read(&id)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
 }
@@ -70,11 +80,19 @@ fn save(State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) 
     Ok(Json(note))
 }
 
+fn delete(State(app): State<App>, Path(id): Path<String>) -> Result<&'static str, HttpError> {
+    if app.kit.store.delete(&id)? { Ok("deleted") } else { Err(HttpError::not_found("no such note")) }
+}
+
 routes! { App {
+    /// The ids of the notes, 100 at a time
+    GET "/notes" => notes,
     /// Read a note
     GET "/notes/{id}" => note,
     /// Write a note
     PUT "/notes/{id}" => save,
+    /// Delete a note
+    DELETE "/notes/{id}" => delete,
 } }
 
 fn main() -> ExitCode {
@@ -82,9 +100,9 @@ fn main() -> ExitCode {
 }
 ```
 
-That is all of it, and CI builds it on every change. In about 50 lines you have:
+That is all of it, and CI builds it on every change. In about 70 lines you have:
 
-- reading and writing notes, in files or in PostgreSQL, by setting a variable
+- listing, reading, writing, and deleting notes, in files or in PostgreSQL, by setting a variable
 - API keys on every route, compared in constant time
 - requests checked against your types, with answers such as `$.text: expected a string`
 - `/health`, `/ready`, and a complete `/openapi.json`

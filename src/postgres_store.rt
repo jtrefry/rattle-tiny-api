@@ -79,6 +79,22 @@ impl PostgresStore {
         Ok(())
     }
 
+    pub fn remove(&self, key: &str) -> Result<bool, std::io::Error> {
+        let sql = format!("DELETE FROM {} WHERE id = $1 RETURNING id", self.table);
+        Ok(!self.query(&sql, &[key])?.is_empty())
+    }
+
+    /// `COLLATE "C"` is the order of bytes, whatever the database's language.
+    pub fn keys(&self, prefix: &str, after: &str, limit: usize) -> Result<Vec<String>, std::io::Error> {
+        let sql = format!(
+            "SELECT id FROM {} WHERE starts_with(id, $1) AND id COLLATE \"C\" > $2 ORDER BY id COLLATE \"C\" LIMIT $3::bigint",
+            self.table
+        );
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX).to_string();
+        let rows = self.query(&sql, &[prefix, after, limit.as_str()])?;
+        Ok(rows.into_iter().filter_map(|row| row.values.into_iter().next().flatten()).collect())
+    }
+
     pub fn ready(&self) -> Result<(), std::io::Error> {
         self.query("SELECT 1", &[])?;
         Ok(())
@@ -145,6 +161,15 @@ mod tests {
             Some(br#"{"text":"$1 hi"}"#.to_vec())
         );
         assert_eq!(store.get("pg-missing").unwrap(), None);
+    }
+
+    #[test]
+    fn postgres_lists_and_deletes() {
+        let store = crate::Store::postgres(test_config(), "tiny_list_test").unwrap();
+        for key in store.list("", "", 1000).unwrap() {
+            store.delete(&key).unwrap();
+        }
+        crate::store::tests::lists_and_deletes(&store);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Goals
 
-14/16 goals complete (88%)
+15/16 goals complete (94%)
 
 - [x] 1. Serve HTTP with a health route
 - [x] 2. Routes, handlers, extractors, responses, state
@@ -15,7 +15,7 @@
 - [x] 11. Host on Cloud Run with HTTPS
 - [x] 12. Export the framework as a library target other API repos depend on
 - [x] 13. Remove the sample app routes from the framework
-- [ ] 14. Add generic store operations: list and delete
+- [x] 14. Add generic store operations: list and delete
 - [x] 15. Document how to build a new API on the framework
 - [ ] 16. Tag a release that API repos can pin
 
