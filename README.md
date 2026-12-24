@@ -173,15 +173,17 @@ flowchart TB
     json[rattle-json]
     postgres[rattle-postgres]
     crypto[rattle-crypto]
+    gzip[rattle-gzip]
     client --> cloudRun --> app --> tiny
     tiny --> axum
     tiny --> json
     tiny --> postgres
     axum --> http
     axum --> crypto
+    axum --> gzip
     postgres --> crypto
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,tiny,axum,http,json,postgres,crypto box
+    class client,cloudRun,app,tiny,axum,http,json,postgres,crypto,gzip box
 ```
 
 The API speaks HTTP. Something in front of it, such as Cloud Run or Caddy, speaks HTTPS. A `Dockerfile` for [Cloud Run](docs/reference.md#cloud-run) is here.
