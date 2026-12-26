@@ -139,7 +139,7 @@ Rattle builds on x86-64 Linux. You need `git`, `curl`, and [Bazelisk](https://gi
 mkdir rattle-dev && cd rattle-dev
 git clone https://github.com/anthropics/rattle
 git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
-for name in http json crypto gzip axum postgres tiny-api; do git clone https://github.com/jtrefry/rattle-$name; done
+for name in base http json crypto gzip axum postgres tiny-api; do git clone https://github.com/jtrefry/rattle-$name; done
 
 # A prebuilt compiler, so you need not bootstrap it
 mkdir -p rattle/rattle/build
