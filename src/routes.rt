@@ -75,5 +75,5 @@ pub fn ready<A: Api>(State(app): State<A>) -> Result<&'static str, HttpError> {
 
 /// `GET /openapi.json`.
 pub fn document<A: Api + Service>() -> Json<Value> {
-    Json(axum::api::<A>().openapi(A::TITLE, A::VERSION))
+    Json(axum::openapi(&axum::api::<A>(), A::TITLE, A::VERSION))
 }
