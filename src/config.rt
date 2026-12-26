@@ -1,129 +1,102 @@
 // SPDX-License-Identifier: MIT
 
-//! Process config from the environment.
+//! Settings from the environment.
 
 use std::env;
-use std::net::{IpAddr, Ipv4Addr};
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::str::FromStr;
 use std::time::Duration;
 
-/// Default listen port when `PORT` is unset.
-pub const DEFAULT_PORT: u16 = 8080;
-/// Default header cap in bytes.
-pub const DEFAULT_MAX_HEADER_BYTES: usize = 8 * 1024;
-/// Default body cap in bytes.
-pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
-/// Default request timeout in milliseconds.
-pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
-/// Default cap on open connections.
-pub const DEFAULT_MAX_CONNECTIONS: usize = 256;
-/// Default directory for the file store.
-pub const DEFAULT_DATA_DIR: &str = "data";
-/// Default PostgreSQL port when `PGPORT` is unset.
-pub const DEFAULT_PG_PORT: u16 = 5432;
+use axum::http::Limits;
+use axum::ServeConfig;
 
-/// Runtime settings for listen, limits, timeouts, auth, and storage.
-#[derive(Clone, Debug, PartialEq, Eq)]
+use crate::keys::Keys;
+
+/// Where an API listens, its limits, and its keys.
+///
+/// It cannot be printed, so that no log ever shows who has a key.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
-    /// Address to listen on. Defaults to this machine only. The server speaks plain HTTP, so only a host that
-    /// encrypts traffic in front of it should use `0.0.0.0`.
+    /// `BIND_ADDRESS`. This machine only, unless it is set: the server speaks
+    /// plain HTTP, so `0.0.0.0` is for a host with something in front of it
+    /// that speaks HTTPS.
     pub bind_address: IpAddr,
-    /// TCP port.
+    /// `PORT`, or 8080.
     pub port: u16,
-    /// Maximum request header bytes.
+    /// `MAX_HEADER_BYTES`, or 8192.
     pub max_header_bytes: usize,
-    /// Maximum request body bytes.
+    /// `MAX_BODY_BYTES`, or 1048576.
     pub max_body_bytes: usize,
-    /// Deadline for reading one request, and the idle wait between requests.
+    /// `REQUEST_TIMEOUT_MS`, or 30 seconds: how long one request may take to
+    /// arrive, and a connection may wait for the next.
     pub timeout: Duration,
-    /// Maximum open connections. Extra connections get `503`.
+    /// `MAX_CONNECTIONS`, or 256. Any more get `503`.
     pub max_connections: usize,
-    /// Directory for the file-backed store.
-    pub data_dir: String,
-    /// Bearer keys for protected routes. Empty means those routes reject every request.
-    pub api_keys: Vec<String>,
-    /// PostgreSQL host. Set `PGHOST` to use the database store.
-    pub pg_host: Option<String>,
-    /// PostgreSQL port.
-    pub pg_port: u16,
-    /// PostgreSQL role. Required when `PGHOST` is set.
-    pub pg_user: Option<String>,
-    /// PostgreSQL password. Required when `PGHOST` is set.
-    pub pg_password: Option<String>,
-    /// PostgreSQL database name. Required when `PGHOST` is set.
-    pub pg_database: Option<String>,
+    /// `API_KEYS`, as [`Keys::parse`] reads them. Without any, only public
+    /// routes answer.
+    pub keys: Keys,
+}
+
+/// The variable `name`, or `other` if it is not set or empty. For an app's own
+/// settings.
+pub fn setting(name: &str, other: &str) -> String {
+    env::var(name).ok().filter(|value| !value.is_empty()).unwrap_or_else(|| other.to_string())
+}
+
+/// `value` as a number or an address, or `other` if it is empty.
+fn parsed<T: FromStr>(name: &str, value: &str, other: T) -> io::Result<T> {
+    if value.is_empty() {
+        return Ok(other);
+    }
+    value.parse::<T>().map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, format!("{name} has a value that cannot be used")))
 }
 
 impl Config {
-    /// Defaults used when the matching env vars are unset.
+    /// What holds when nothing is set.
     pub fn new() -> Config {
         Config {
             bind_address: IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-            port: DEFAULT_PORT,
-            max_header_bytes: DEFAULT_MAX_HEADER_BYTES,
-            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
-            timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
-            max_connections: DEFAULT_MAX_CONNECTIONS,
-            data_dir: DEFAULT_DATA_DIR.to_string(),
-            api_keys: Vec::new(),
-            pg_host: None,
-            pg_port: DEFAULT_PG_PORT,
-            pg_user: None,
-            pg_password: None,
-            pg_database: None,
+            port: 8080,
+            max_header_bytes: 8 * 1024,
+            max_body_bytes: 1024 * 1024,
+            timeout: Duration::from_millis(30_000),
+            max_connections: 256,
+            keys: Keys::none(),
         }
     }
 
-    /// Load config from `BIND_ADDRESS`, `PORT`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`,
-    /// `REQUEST_TIMEOUT_MS`, `MAX_CONNECTIONS`, `DATA_DIR`, `API_KEYS`,
-    /// `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`.
-    pub fn from_env() -> Result<Config, std::io::Error> {
-        let read = |name: &str| env::var(name).ok();
-        let mut config = from_values(
-            read("PORT"),
-            read("MAX_HEADER_BYTES"),
-            read("MAX_BODY_BYTES"),
-            read("REQUEST_TIMEOUT_MS"),
-            read("MAX_CONNECTIONS"),
-            read("DATA_DIR"),
-            read("API_KEYS"),
-        )?;
-        apply_bind(&mut config, read("BIND_ADDRESS"))?;
-        apply_pg(
-            &mut config,
-            read("PGHOST"),
-            read("PGPORT"),
-            read("PGUSER"),
-            read("PGPASSWORD"),
-            read("PGDATABASE"),
-        )?;
-        Ok(config)
+    /// The settings in the environment. One that cannot be used is an error,
+    /// so that a typing mistake stops the start.
+    pub fn from_env() -> io::Result<Config> {
+        Config::read(|name| setting(name, ""))
     }
 
-    /// PostgreSQL settings when `PGHOST` is set. Role, password, and database
-    /// have no defaults, so a missing value is an error rather than a weak
-    /// built-in credential.
-    pub fn postgres(&self) -> Option<Result<postgres::Config, std::io::Error>> {
-        let host = self.pg_host.clone()?;
-        let need = |value: &Option<String>, name: &str| {
-            value.clone().ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!("{name} is required when PGHOST is set"),
-                )
-            })
-        };
-        Some((|| -> Result<postgres::Config, std::io::Error> {
-            Ok(postgres::Config {
-                host,
-                port: self.pg_port,
-                user: need(&self.pg_user, "PGUSER")?,
-                password: need(&self.pg_password, "PGPASSWORD")?,
-                database: need(&self.pg_database, "PGDATABASE")?,
-                timeout: self.timeout,
-                allow_cleartext: false,
-                allow_md5: false,
-            })
-        })())
+    fn read<F: Fn(&str) -> String>(get: F) -> io::Result<Config> {
+        let usual = Config::new();
+        Ok(Config {
+            bind_address: parsed("BIND_ADDRESS", &get("BIND_ADDRESS"), usual.bind_address)?,
+            port: parsed("PORT", &get("PORT"), usual.port)?,
+            max_header_bytes: parsed("MAX_HEADER_BYTES", &get("MAX_HEADER_BYTES"), usual.max_header_bytes)?,
+            max_body_bytes: parsed("MAX_BODY_BYTES", &get("MAX_BODY_BYTES"), usual.max_body_bytes)?,
+            timeout: Duration::from_millis(parsed("REQUEST_TIMEOUT_MS", &get("REQUEST_TIMEOUT_MS"), 30_000)?),
+            max_connections: parsed("MAX_CONNECTIONS", &get("MAX_CONNECTIONS"), usual.max_connections)?,
+            keys: Keys::parse(&get("API_KEYS"))?,
+        })
+    }
+
+    /// Where to listen.
+    pub fn address(&self) -> SocketAddr {
+        SocketAddr::new(self.bind_address, self.port)
+    }
+
+    /// The same limits, for the server.
+    pub fn serve(&self) -> ServeConfig {
+        let mut serve = ServeConfig::new();
+        serve.limits = Limits::with_caps(self.max_header_bytes, self.max_body_bytes);
+        serve.timeout = self.timeout;
+        serve.max_connections = self.max_connections;
+        serve
     }
 }
 
@@ -133,178 +106,48 @@ impl Default for Config {
     }
 }
 
-/// Parse optional env values. Empty strings keep the default.
-pub fn from_values(
-    port: Option<String>,
-    max_header_bytes: Option<String>,
-    max_body_bytes: Option<String>,
-    timeout_ms: Option<String>,
-    max_connections: Option<String>,
-    data_dir: Option<String>,
-    api_keys: Option<String>,
-) -> Result<Config, std::io::Error> {
-    let mut config = Config::new();
-    if let Some(value) = nonempty(port) {
-        config.port = parse("PORT", &value)?;
-    }
-    if let Some(value) = nonempty(max_header_bytes) {
-        config.max_header_bytes = parse("MAX_HEADER_BYTES", &value)?;
-    }
-    if let Some(value) = nonempty(max_body_bytes) {
-        config.max_body_bytes = parse("MAX_BODY_BYTES", &value)?;
-    }
-    if let Some(value) = nonempty(timeout_ms) {
-        config.timeout = Duration::from_millis(parse("REQUEST_TIMEOUT_MS", &value)?);
-    }
-    if let Some(value) = nonempty(max_connections) {
-        config.max_connections = parse("MAX_CONNECTIONS", &value)?;
-    }
-    if let Some(value) = nonempty(data_dir) {
-        config.data_dir = value;
-    }
-    if let Some(value) = nonempty(api_keys) {
-        config.api_keys = split_keys(&value);
-    }
-    Ok(config)
-}
-
-/// Apply `BIND_ADDRESS`. An empty string keeps the default.
-pub fn apply_bind(config: &mut Config, address: Option<String>) -> Result<(), std::io::Error> {
-    if let Some(value) = nonempty(address) {
-        config.bind_address = value.parse::<IpAddr>().map_err(|_| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "BIND_ADDRESS must be an IP address",
-            )
-        })?;
-    }
-    Ok(())
-}
-
-/// Apply PostgreSQL env values. `PGHOST` selects the database store.
-pub fn apply_pg(
-    config: &mut Config,
-    host: Option<String>,
-    port: Option<String>,
-    user: Option<String>,
-    password: Option<String>,
-    database: Option<String>,
-) -> Result<(), std::io::Error> {
-    config.pg_host = nonempty(host);
-    if let Some(value) = nonempty(port) {
-        config.pg_port = parse("PGPORT", &value)?;
-    }
-    config.pg_user = nonempty(user);
-    config.pg_password = nonempty(password);
-    config.pg_database = nonempty(database);
-    Ok(())
-}
-
-fn split_keys(value: &str) -> Vec<String> {
-    value
-        .split(',')
-        .map(|part| part.trim().to_string())
-        .filter(|part| !part.is_empty())
-        .collect()
-}
-
-fn nonempty(value: Option<String>) -> Option<String> {
-    match value {
-        Some(text) if !text.is_empty() => Some(text),
-        _ => None,
-    }
-}
-
-fn parse<T: std::str::FromStr>(name: &str, value: &str) -> Result<T, std::io::Error> {
-    value.parse::<T>().map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("{name} must be a number"),
-        )
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn defaults_have_no_database_credentials() {
-        let config = Config::new();
-        assert_eq!(config.port, 8080);
-        assert_eq!(config.max_header_bytes, 8192);
-        assert_eq!(config.max_body_bytes, 1024 * 1024);
-        assert_eq!(config.timeout, Duration::from_millis(30_000));
-        assert_eq!(config.max_connections, 256);
-        assert_eq!(config.data_dir, "data");
-        assert!(config.api_keys.is_empty());
-        assert_eq!(config.pg_host, None);
-        assert_eq!(config.pg_user, None);
-        assert_eq!(config.pg_password, None);
-        assert!(config.postgres().is_none());
+    fn read(all: &[(&str, &str)]) -> io::Result<Config> {
+        Config::read(|name| all.iter().find(|(other, _)| *other == name).map_or(String::new(), |(_, value)| value.to_string()))
     }
 
     #[test]
-    fn from_values_reads_overrides() {
-        let config = from_values(
-            Some("9090".to_string()),
-            Some("128".to_string()),
-            Some("256".to_string()),
-            Some("1500".to_string()),
-            Some("12".to_string()),
-            Some("/tmp/store".to_string()),
-            Some("alpha, beta".to_string()),
-        )
-        .unwrap();
-        assert_eq!(config.port, 9090);
-        assert_eq!(config.max_header_bytes, 128);
-        assert_eq!(config.max_body_bytes, 256);
-        assert_eq!(config.timeout, Duration::from_millis(1500));
-        assert_eq!(config.max_connections, 12);
-        assert_eq!(config.data_dir, "/tmp/store");
-        assert_eq!(config.api_keys, vec!["alpha".to_string(), "beta".to_string()]);
-    }
-
-    #[test]
-    fn from_values_rejects_a_bad_port() {
-        let error =
-            from_values(Some("nope".to_string()), None, None, None, None, None, None).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    }
-
-    #[test]
-    fn listening_beyond_this_machine_is_a_choice() {
-        let mut config = Config::new();
+    fn nothing_set_is_closed_and_local() {
+        let config = read(&[]).unwrap();
+        assert!(config == Config::new());
         assert!(config.bind_address.is_loopback());
-        apply_bind(&mut config, None).unwrap();
-        apply_bind(&mut config, Some(String::new())).unwrap();
-        assert_eq!(config, Config::new());
-        let error = apply_bind(&mut config, Some("example.test".to_string())).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-        assert!(config.bind_address.is_loopback());
-        apply_bind(&mut config, Some("0.0.0.0".to_string())).unwrap();
-        assert!(config.bind_address.is_unspecified());
+        assert!(config.keys == Keys::none());
+        assert_eq!(config.address().port(), 8080);
     }
 
     #[test]
-    fn postgres_needs_explicit_credentials() {
-        let mut config = Config::new();
-        apply_pg(&mut config, Some("127.0.0.1".to_string()), None, None, None, None).unwrap();
-        assert!(config.postgres().unwrap().is_err());
-        apply_pg(
-            &mut config,
-            Some("127.0.0.1".to_string()),
-            Some("5433".to_string()),
-            Some("app".to_string()),
-            Some("secret".to_string()),
-            Some("appdb".to_string()),
-        )
+    fn each_setting_is_read() {
+        let config = read(&[
+            ("BIND_ADDRESS", "0.0.0.0"),
+            ("PORT", "9090"),
+            ("MAX_HEADER_BYTES", "128"),
+            ("MAX_BODY_BYTES", "256"),
+            ("REQUEST_TIMEOUT_MS", "1500"),
+            ("MAX_CONNECTIONS", "7"),
+            ("API_KEYS", "ana:0123456789abcdef"),
+        ])
         .unwrap();
-        let pg = config.postgres().unwrap().unwrap();
-        assert_eq!(pg.port, 5433);
-        assert_eq!(pg.user, "app");
-        assert_eq!(pg.database, "appdb");
-        assert!(!pg.allow_cleartext);
-        assert!(!pg.allow_md5);
+        assert_eq!(config.address(), "0.0.0.0:9090".parse().unwrap());
+        assert_eq!(config.keys.holder("0123456789abcdef"), Some("ana"));
+        let serve = config.serve();
+        assert_eq!((serve.max_connections, serve.timeout), (7, Duration::from_millis(1500)));
+        assert_eq!((config.max_header_bytes, config.max_body_bytes), (128, 256));
+    }
+
+    #[test]
+    fn a_setting_that_cannot_be_used_stops_the_start() {
+        for (name, value) in [("PORT", "nope"), ("PORT", "70000"), ("BIND_ADDRESS", "example.test"), ("MAX_BODY_BYTES", "-1"), ("API_KEYS", "no-name-here-at-all")] {
+            let error = read(&[(name, value)]).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert!(format!("{error}").contains(name), "{error}");
+        }
     }
 }

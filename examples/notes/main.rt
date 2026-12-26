@@ -5,22 +5,33 @@
 #![dialect(Rust)]
 #![never_panics]
 
+use std::io;
+use std::path::Path as FilePath;
 use std::process::ExitCode;
+use std::sync::Arc;
+
 use json::{FromJson, Schema, ToJson};
+use store::{Folder, Store};
+use store_files::Files;
 use tiny_api::axum::{self, FromForm, HttpError, Json, Path, Query, State};
-use tiny_api::{routes, run, Api, Kit};
+use tiny_api::{routes, run, setting, Api, ApiKey, Config};
 
 #[derive(Clone)]
 struct App {
-    kit: Kit,
+    config: Arc<Config>,
+    store: Arc<Store<Files>>,
 }
 
 impl Api for App {
     const TITLE: &'static str = "Notes";
     const VERSION: &'static str = "1.0.0";
 
-    fn kit(&self) -> &Kit {
-        &self.kit
+    fn config(&self) -> &Config {
+        &self.config
+    }
+
+    fn ready(&self) -> io::Result<()> {
+        self.store.ready()
     }
 }
 
@@ -36,25 +47,38 @@ struct Page {
     after: Option<String>,
 }
 
-fn notes(State(app): State<App>, Query(page): Query<Page>) -> Result<Json<Vec<String>>, HttpError> {
-    app.kit.store.list("", &page.after.unwrap_or_default(), 100).map(Json)
+/// Everybody has a folder of their own.
+fn notes_of(who: &str) -> io::Result<Folder> {
+    Folder::root().folder("notes")?.folder(who)
 }
 
-fn note(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
-    app.kit.store.read(&id)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+fn notes(ApiKey(me): ApiKey, State(app): State<App>, Query(page): Query<Page>) -> Result<Json<Vec<(String, Note)>>, HttpError> {
+    Ok(Json(app.store.list(&notes_of(&me)?, &page.after.unwrap_or_default(), 100)?))
 }
 
-fn save(State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
-    app.kit.store.write(&id, &note)?;
+fn note(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
+    app.store.get(&notes_of(&me)?.key(&id)?)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+}
+
+fn save(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
+    let key = notes_of(&me)?.key(&id)?;
+    app.store.change(|change| change.put(&key, &note))?;
     Ok(Json(note))
 }
 
-fn delete(State(app): State<App>, Path(id): Path<String>) -> Result<&'static str, HttpError> {
-    if app.kit.store.delete(&id)? { Ok("deleted") } else { Err(HttpError::not_found("no such note")) }
+fn delete(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>) -> Result<&'static str, HttpError> {
+    let key = notes_of(&me)?.key(&id)?;
+    app.store.change(|change| {
+        if change.get::<Note>(&key)?.is_none() {
+            return Err(HttpError::not_found("no such note"));
+        }
+        change.remove(&key);
+        Ok("deleted")
+    })
 }
 
 routes! { App {
-    /// The ids of the notes, 100 at a time
+    /// My notes, 100 at a time
     GET "/notes" => notes,
     /// Read a note
     GET "/notes/{id}" => note,
@@ -64,6 +88,12 @@ routes! { App {
     DELETE "/notes/{id}" => delete,
 } }
 
+fn start() -> io::Result<()> {
+    let config = Arc::new(Config::from_env()?);
+    let files = Files::open(FilePath::new(&setting("DATA_DIR", "data")))?;
+    run(App { config, store: Arc::new(Store::new(files)) })
+}
+
 fn main() -> ExitCode {
-    axum::exit(Kit::from_env("notes").and_then(|kit| run(App { kit })))
+    axum::exit(start())
 }

@@ -2,11 +2,15 @@
 
 //! The routes of an API.
 
+use std::io;
+
 use axum::http::Response;
 use axum::json::Value;
-use axum::{bearer_token, token_allowed, Call, HttpError, Json, Service, State};
+use axum::{log, refuse_cross_site, shown, Call, HttpError, Json, Service, State};
 
-use crate::kit::Kit;
+use crate::config::Config;
+use crate::keys::{caller, ApiKey, HasKeys, Keys};
+use crate::openapi::openapi;
 
 /// An API. Implement it on the app's state, for [`routes!`](crate::routes).
 pub trait Api {
@@ -15,12 +19,24 @@ pub trait Api {
     /// Its version, in the document.
     const VERSION: &'static str;
 
-    /// Its settings and store.
-    fn kit(&self) -> &Kit;
+    /// Its settings.
+    fn config(&self) -> &Config;
+
+    /// Whether it can work, for `GET /ready`. An API with a store asks it
+    /// here: `self.store.ready()`. The caller never sees the error.
+    fn ready(&self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
-/// The routes of an API. Each one needs one of the `API_KEYS`, unless it says
-/// `public`:
+impl<A: Api> HasKeys for A {
+    fn keys(&self) -> &Keys {
+        &self.config().keys
+    }
+}
+
+/// The routes of an API. The handler of each starts with its caller, such as
+/// [`ApiKey`](crate::ApiKey), unless the route says `public`:
 ///
 /// ```rust
 /// routes! { App {
@@ -31,36 +47,44 @@ pub trait Api {
 /// } }
 /// ```
 ///
-/// Three public routes come with it: `GET /health` says that the process
-/// answers, `GET /ready` that the store does too, and `GET /openapi.json`
-/// describes every route from its comment and its handler's types.
+/// Three routes come with it. `GET /health` says that the process answers, and
+/// `GET /ready` that [`Api::ready`] does too. Both are public. With a key,
+/// `GET /openapi.json` describes every route from its comment and its
+/// handler's types. To show that to everybody, add a route of your own:
+/// `GET "/docs.json" public => tiny_api::document::<App>`.
+///
+/// Checks of your own go before the routes: `routes! { App, [limit] { ... } }`.
 ///
 /// See [`axum::routes!`](axum::routes) for what stops the build.
 #[macro_export]
 macro_rules! routes {
     ($state:ty { $($routes:tt)* }) => {
-        $crate::axum::service! { $state, keyed, $crate::guard, {
+        $crate::routes! { $state, [] { $($routes)* } }
+    };
+    ($state:ty, [$($before:path),* $(,)?] { $($routes:tt)* }) => {
+        $crate::axum::routes! { $state, [$crate::guard, $($before),*] {
             /// Whether the process answers
             GET "/health" public => $crate::health,
-            /// Whether the store can be read and written
+            /// Whether the API can work
             GET "/ready" public => $crate::ready::<$state>,
             /// This document
-            GET "/openapi.json" public => $crate::document::<$state>,
+            GET "/openapi.json" => $crate::own_document::<$state>,
             $($routes)*
         } }
     };
 }
 
-/// What runs before every call, for [`routes!`](crate::routes): without a
-/// good key, only public routes answer.
+/// What runs before every call, for [`routes!`](crate::routes). Without a good
+/// key, a path that is not there answers `401` like one that is, so a stranger
+/// cannot find out which there are. A change that a page on another site sends
+/// is refused, for the routes whose caller signs in with a cookie.
 pub fn guard<A: Api>(app: &A, call: &mut Call) -> Option<Response> {
     call.always("X-Content-Type-Options", "nosniff");
     call.always("Cache-Control", "no-store");
-    let keys = &app.kit().config.api_keys;
-    if !bearer_token(call.request()).is_some_and(|token| token_allowed(token, keys)) {
-        call.lock();
+    if caller(call, app).is_none() {
+        call.hide_routes();
     }
-    None
+    refuse_cross_site(app, call)
 }
 
 /// `GET /health`.
@@ -70,10 +94,18 @@ pub fn health() -> &'static str {
 
 /// `GET /ready`.
 pub fn ready<A: Api>(State(app): State<A>) -> Result<&'static str, HttpError> {
-    app.kit().store.ready().map(|()| "ok").map_err(|_| HttpError::unavailable("store is not ready"))
+    app.ready().map(|()| "ok").map_err(|error| {
+        log(&format!("not ready: {}", shown(&error)));
+        HttpError::unavailable("not ready")
+    })
 }
 
-/// `GET /openapi.json`.
+/// The OpenAPI document of `A`, for a public route of your own.
 pub fn document<A: Api + Service>() -> Json<Value> {
-    Json(axum::openapi(&axum::api::<A>(), A::TITLE, A::VERSION))
+    Json(openapi(&axum::api::<A>(), A::TITLE, A::VERSION))
+}
+
+/// `GET /openapi.json`, for whoever has a key.
+pub fn own_document<A: Api + Service>(_: ApiKey) -> Json<Value> {
+    document::<A>()
 }

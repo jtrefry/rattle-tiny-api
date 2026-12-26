@@ -2,11 +2,15 @@
 
 ## What the framework provides
 
-
-- `Kit::from_env`, which reads the settings below and opens the store. `Kit::test(key)` is for tests, with a store in memory
+- `Config::from_env`, which reads the settings below. One that cannot be used stops the start. `setting(name, other)` reads one of your own
+- `Api`, which your state implements: its name, its version, its `config`, and `ready`, which says whether it can work
+- `ApiKey(name)`, the first argument of a handler: who holds the key that the request came with. The name has only letters, digits, `-` and `_`, so it is safe as a folder of records. Without a good key the answer is `401`
+- `Keys::parse("ana:KEY,ben:KEY")`, the same keys in a test
 - `run`, which listens on `BIND_ADDRESS` and `PORT`, serves until `SIGINT` or `SIGTERM`, then lets open requests finish
-- `Store`, records by key, in PostgreSQL when `PGHOST` is set and otherwise in files. `read` and `write` keep JSON types, and their errors are ready to return. A write is all there or not at all, even after a crash. `delete` says whether there was a record. `list(prefix, after, limit)` gives a page of keys in order: `after` is the last key of the page before, or `""`. In files it reads the names of the whole folder, so use PostgreSQL for many thousands of records. Keys are 1 to 64 ASCII letters, digits, `-`, or `_`
-- `routes!`, which needs a key on every route that is not `public`, with `/health`, `/ready`, and `/openapi.json` built in. The last is an OpenAPI 3.1 document made from the handlers' types
+- `routes!`, where a handler starts with its caller unless its route says `public`, with `/health`, `/ready`, and `/openapi.json` built in. The last is an OpenAPI 3.1 document made from the handlers' types, and needs a key. To show it to everybody, add `GET "/docs.json" public => tiny_api::document::<App>`
+- Checks of your own before every call: `routes! { App, [limit] { ... } }`, such as the one in `rattle-rate-limit`
+- A stranger gets `401` for every path that is not public, whether there is such a route or not
+- `HasKeys`, for a site on `rattle-web` that has a few routes for programs: implement it on the site's state, and start those handlers with `ApiKey`
 - `axum::HttpError` for `{"error":"..."}` answers, such as `HttpError::not_found("no such note")`
 - `axum::Remote`, a typed client for another JSON API
 - `axum::call(&app, &request)`, which answers a request in a test, with no network
@@ -22,18 +26,17 @@ They come from the environment:
 - `MAX_BODY_BYTES`, default `1048576`
 - `REQUEST_TIMEOUT_MS`, default `30000`. Deadline for reading one request, and the idle wait between keep-alive requests
 - `MAX_CONNECTIONS`, default `256`. Extra connections get `503`
-- `DATA_DIR`, default `data`
-- `API_KEYS`, comma-separated Bearer keys. Empty means protected routes reject every request
-- `PGHOST`. When set, the store uses PostgreSQL and `PGUSER`, `PGPASSWORD`, and `PGDATABASE` are required
-- `PGPORT`, default `5432`
+- `API_KEYS`, as `NAME:KEY,NAME:KEY`. A key has at least 16 characters: make one with `openssl rand -hex 32`. Empty means that only public routes answer. To change a key, add the new one under the same name, and remove the old one when nobody uses it
+
+## Records
+
+The framework has no store of its own, so an API without records does not carry one. Add [rattle-store](https://github.com/jtrefry/rattle-store), and with it [rattle-store-files](https://github.com/jtrefry/rattle-store-files) or [rattle-store-postgres](https://github.com/jtrefry/rattle-store-postgres). `examples/notes` shows how, with files in `DATA_DIR`. In a test, use `Store::memory()`.
 
 ## Test
 
 ```
 bazel test //:tiny_api_test //:notes
 ```
-
-The PostgreSQL tests expect a local server with role `tiny`, password `tiny`, and database `tiny`. CI starts one. Those names are test-only. The framework has no default credentials.
 
 ## Cloud Run
 
@@ -44,7 +47,7 @@ cp bazel-bin/my_api my_api
 docker build --platform linux/amd64 --build-arg BINARY=my_api -t my-api .
 ```
 
-The image runs as an unprivileged user. Cloud Run terminates HTTPS and forwards HTTP to the container. The image sets `BIND_ADDRESS=0.0.0.0`, which Cloud Run needs. A Cloud Run image of your own must set it too. Set `DATA_DIR=/tmp/data` because the container disk is ephemeral.
+The image runs as an unprivileged user. Cloud Run terminates HTTPS and forwards HTTP to the container. The image sets `BIND_ADDRESS=0.0.0.0`, which Cloud Run needs. A Cloud Run image of your own must set it too. A container's disk does not last, so keep records that matter in PostgreSQL.
 
 ## CI
 

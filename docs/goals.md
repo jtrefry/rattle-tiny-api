@@ -6,16 +6,16 @@
 - [x] 2. Routes, handlers, extractors, responses, state
 - [x] 3. Config, structured errors, size limits, timeouts
 - [x] 4. Request log and request ID
-- [x] 5. File system and a file-backed store
+- [x] 5. File system and a file-backed store, now in `rattle-store-files`
 - [x] 6. OpenAPI specification
 - [x] 7. Bearer API keys on protected routes
-- [x] 8. Database
+- [x] 8. Database, now in `rattle-store-postgres`
 - [x] 9. Call other APIs over HTTP
 - [x] 10. Graceful shutdown and readiness
 - [x] 11. Host on Cloud Run with HTTPS
 - [x] 12. Export the framework as a library target other API repos depend on
 - [x] 13. Remove the sample app routes from the framework
-- [x] 14. Add generic store operations: list and delete
+- [x] 14. Add generic store operations: list and delete, now in `rattle-store`
 - [x] 15. Document how to build a new API on the framework
 - [ ] 16. Tag a release that API repos can pin
 

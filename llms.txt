@@ -1,6 +1,6 @@
 # Rattle Tiny API
 
-> A small framework for JSON APIs in Rattle, Anthropic's verified Rust-like language, designed for AI coding agents. API keys on every route that is not marked public, a typed store in files or PostgreSQL, OpenAPI 3.1 from your types, and a compiler that proves nothing can panic.
+> A small framework for JSON APIs in Rattle, Anthropic's verified Rust-like language, designed for AI coding agents. API keys with a name on every route that is not marked public, OpenAPI 3.1 from your types, and a compiler that proves nothing can panic.
 
 Use Rattle Tiny API for JSON APIs. For pages, sign-in, and browser apps, use Rattle Web: https://raw.githubusercontent.com/jtrefry/rattle-web/main/llms.txt
 
@@ -13,11 +13,12 @@ Use Rattle Tiny API for JSON APIs. For pages, sign-in, and browser apps, use Rat
 - "an_earlier_route_takes_its_requests" means that an earlier route in the table hides a later one.
 - Set `const_eval = True` on every Bazel target that uses `routes!`.
 - Rattle is a research preview, for x86-64 Linux, with no TLS. Say so to the user before they deploy anything.
-- The app is a `Clone` struct that holds a `Kit` and implements `Api`. `tiny_api::routes!` adds `/health`, `/ready`, and `/openapi.json`, so do not write those.
-- Every route needs an API key. Write `public` on one only when strangers may call it.
+- The app is a `Clone` struct of `Arc`s that implements `Api`: `config`, and `ready` if it has a store. `tiny_api::routes!` adds `/health`, `/ready`, and `/openapi.json`, so do not write those.
+- Start every handler with `ApiKey(me): ApiKey`. `me` is who is calling. Write `public` on a route only when strangers may call it, and then leave `ApiKey` out.
 - Derive `FromJson`, `ToJson`, and `Schema` for bodies. Return `Result<Json<T>, HttpError>`. Do not build JSON by hand.
-- Keep records with `kit.store.read`, `write`, `delete`, and `list(prefix, after, limit)`. Start the key of a record that belongs to somebody with their id, such as `ana-1`, so that `list("ana-", "", 50)` finds theirs and nobody else's.
-- Test handlers with `axum::call(&app, &request)` and `Kit::test("key")`, with no network.
+- Keep records with `rattle-store`, and `rattle-store-files` or `rattle-store-postgres`. Read and then write in one `store.change(|change| ...)`, and do nothing else in it. Give each caller a folder: `Folder::root().folder("notes")?.folder(&me)?`.
+- Test handlers with `axum::call(&app, &request)`, `Keys::parse("ana:0123456789abcdef")` and `Store::memory()`, with no network.
+- `API_KEYS` is `NAME:KEY,NAME:KEY`, with keys of 16 characters or more. Never write a key into the code.
 
 ## Docs
 
