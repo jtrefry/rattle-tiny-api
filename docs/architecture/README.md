@@ -13,13 +13,13 @@ flowchart TB
     client[Client]
     cloudRun[Cloud Run]
     app[Your API, on rattle-tiny-api]
-    db[PostgreSQL]
-    client --> cloudRun --> app --> db
+    records[Files or PostgreSQL]
+    client --> cloudRun --> app --> records
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,db box
+    class client,cloudRun,app,records box
 ```
 
-An API's records are in files unless `PGHOST` is set.
+Where the records are is the API's choice, in a library of its own. An API without records has none of them.
 
 ## Libraries
 
@@ -28,7 +28,7 @@ The framework is built on small libraries, each in a repository of its own. [The
 ## Request path
 
 ```mermaid
-flowchart LR
+flowchart TB
     client[Client]
     cloudRun[Cloud Run]
     serve[serve]
@@ -40,14 +40,14 @@ flowchart LR
     class client,cloudRun,serve,routes,handler,response box
 ```
 
-`serve` accepts connections. `rattle-http` parses the request. `rattle-axum` checks the key and finds the route. The handler returns a response. `rattle-http` writes it.
+`serve` accepts connections. `rattle-http` parses the request. `rattle-axum` finds the route. The handler's first argument, `ApiKey`, checks the key. The handler returns a response. `rattle-http` writes it.
 
 ## Records and other APIs
 
 ```mermaid
-flowchart LR
+flowchart TB
     handler[Handler]
-    store[Store]
+    store[rattle-store]
     files[Files]
     postgres[PostgreSQL]
     memory[Memory, in tests]
@@ -62,7 +62,7 @@ flowchart LR
     class handler,store,files,postgres,memory,remote,other box
 ```
 
-`Store` is one type with three places to keep records, chosen at startup. It is not a trait: a trait object cannot carry the proof that a call never panics. `Remote`, in `rattle-axum`, is the typed client for another JSON API.
+`Store` is in [rattle-store](https://github.com/jtrefry/rattle-store), and each place to keep records is a library of its own. The API picks one when it is built. `Remote`, in `rattle-axum`, is the typed client for another JSON API.
 
 ## Tests
 
@@ -87,9 +87,8 @@ rattle-tiny-api
 rattle-http
 rattle-axum
 rattle-json
-rattle-postgres
 rattle-crypto
-rattle-gzip
+rattle-base
 ```
 
 `MODULE.bazel` uses `local_path_override` for the compiler and for each sibling library.

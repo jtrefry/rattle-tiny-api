@@ -9,7 +9,8 @@ The compiler checks what it can: who may call a route, that a route can run, and
 - Pull request data with `Path`, `Query`, `Json`, and `State`.
 - Return `Result<Json<T>, HttpError>` from handlers. Do not build JSON text by hand.
 - Derive `Schema` on every JSON type.
-- Keep records with `store.read`, `write`, `delete`, and `list`.
+- Start each handler with `ApiKey(me): ApiKey`, and keep what belongs to `me` in a folder of that name.
+- Keep records with `rattle-store`. Read and then write in one `change`.
 - Start with `#![never_panics]`, and start the server with `tiny_api::run`.
 
 ## The framework
@@ -17,7 +18,7 @@ The compiler checks what it can: who may call a route, that a route can run, and
 - One module for each concern. Document each public item.
 - A mistake an app can make should stop the build. If it cannot, make the safe way the default, and give the unsafe one a name to search for.
 - Everything is proved never to panic. A trait object cannot carry that promise, so use an enum or a generic.
-- Settings, timeouts, limits, request IDs, logs, and keys belong here, so that no app can forget them.
+- Settings, timeouts, limits, request IDs, logs, and keys belong here, so that no app can forget them. What only some APIs need belongs in a library of its own.
 
 ## Crate layout
 
@@ -47,12 +48,12 @@ Bind `BIND_ADDRESS`. Default to `127.0.0.1`, because the server speaks plain HTT
 
 ## Auth
 
-Auth fails closed. Every route needs a key unless it says `public`. Missing or bad Bearer keys get `401`.
+Auth fails closed. A handler that does not start with its caller does not build, unless its route says `public`. Missing or bad keys get `401`, and so does a path that is not there.
 
 ## Tests
 
 - Unit tests: `#[test]` functions, `#[cfg(test)]` modules, run with `rattle_test` in `BUILD.bazel`.
-- A whole API: `axum::call(&app, &request)` with `Kit::test`, and no network. `rattle-axum` tests the network part.
+- A whole API: `axum::call(&app, &request)`, and no network. `rattle-axum` tests the network part.
 
 Every public function and every route gets a test. A change is done when `bazel test` passes.
 

@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: MIT
+
+//! API keys, and who holds each.
+
+use std::io;
+
+use axum::http::{Request, Response};
+use axum::json::Types;
+use axum::{Call, Caller, FromRequest, HttpError, Operation};
+use crypto::{ct_eq, sha256};
+
+/// The fewest characters that a key may have.
+pub const MIN_KEY_BYTES: usize = 16;
+
+/// The keys of an API, each with the name of who holds it. The keys
+/// themselves are not kept, only their hashes.
+///
+/// Somebody can hold several, so that a new key can work beside the old one
+/// until everybody uses it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Keys(Vec<Held>);
+
+#[derive(Clone, PartialEq, Eq)]
+struct Held {
+    name: String,
+    hash: [u8; 32],
+}
+
+fn invalid(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+/// A name that is also safe as a folder of records.
+fn is_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+impl Keys {
+    /// No keys, so nobody gets in.
+    pub fn none() -> Keys {
+        Keys(Vec::new())
+    }
+
+    /// Read `ana:KEY,ben:KEY`, as `API_KEYS` has them. A name has 1 to 64
+    /// letters, digits, `-` or `_`, and a key at least [`MIN_KEY_BYTES`]. The
+    /// errors never show a key.
+    pub fn parse(text: &str) -> io::Result<Keys> {
+        let mut all = Vec::new();
+        for (index, entry) in text.split(',').map(str::trim).filter(|entry| !entry.is_empty()).enumerate() {
+            let number = index.saturating_add(1);
+            let Some((name, key)) = entry.split_once(':') else {
+                return Err(invalid(format!("API_KEYS: entry {number} has no name. Write NAME:KEY,NAME:KEY")));
+            };
+            let (name, key) = (name.trim(), key.trim());
+            if !is_name(name) {
+                return Err(invalid(format!("API_KEYS: the name of entry {number} may only have letters, digits, - and _")));
+            }
+            if key.len() < MIN_KEY_BYTES {
+                return Err(invalid(format!("API_KEYS: the key of {name} is too short. Make one with: openssl rand -hex 32")));
+            }
+            all.push(Held { name: name.to_string(), hash: sha256(key.as_bytes()) });
+        }
+        Ok(Keys(all))
+    }
+
+    /// Who holds `key`, if anybody.
+    ///
+    /// Every hash is compared in full, even after a match. So the time it
+    /// takes says nothing about how close a guess was.
+    pub fn holder(&self, key: &str) -> Option<&str> {
+        let wanted = sha256(key.as_bytes());
+        let mut found = None;
+        for held in self.0.iter() {
+            if ct_eq(&held.hash, &wanted) {
+                found = Some(held.name.as_str());
+            }
+        }
+        found
+    }
+}
+
+/// The key that a request came with: `Authorization: Bearer KEY`.
+fn bearer(request: &Request) -> Option<&str> {
+    let value = request.headers().get("authorization")?;
+    let (scheme, key) = value.split_once(' ')?;
+    if scheme.eq_ignore_ascii_case("bearer") { Some(key.trim()) } else { None }
+}
+
+/// State that knows the API's keys. An [`Api`](crate::Api) does already. A
+/// site of `rattle-web` implements this to have routes for programs too.
+pub trait HasKeys {
+    fn keys(&self) -> &Keys;
+}
+
+/// Who holds the key that `call` came with.
+pub fn caller<S: HasKeys>(call: &Call, state: &S) -> Option<String> {
+    state.keys().holder(bearer(call.request())?).map(str::to_string)
+}
+
+/// Whoever holds the key that the request came with. A handler that starts
+/// with it runs only for them, and others get `401`:
+///
+/// ```rust
+/// fn notes(ApiKey(me): ApiKey, State(app): State<App>) -> Result<Json<Vec<Note>>, HttpError>
+/// ```
+///
+/// The name is safe as a folder of records, so `root.folder(&me)?` is theirs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiKey(pub String);
+
+impl Caller for ApiKey {}
+
+impl<S: HasKeys> FromRequest<S> for ApiKey {
+    fn from_request(call: &mut Call, state: &S) -> Result<ApiKey, Response> {
+        caller(call, state).map(ApiKey).ok_or_else(|| HttpError::unauthorized("unauthorized").into())
+    }
+
+    fn describe(operation: &mut Operation, _types: &mut Types) {
+        operation.caller = Some("bearer");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ANA: &str = "0123456789abcdef";
+    const BEN: &str = "fedcba9876543210";
+
+    #[test]
+    fn each_key_has_its_holder() {
+        let keys = Keys::parse(&format!(" ana:{ANA} , ben : {BEN},ana:second-key-of-ana,")).unwrap();
+        assert_eq!(keys.holder(ANA), Some("ana"));
+        assert_eq!(keys.holder(BEN), Some("ben"));
+        assert_eq!(keys.holder("second-key-of-ana"), Some("ana"));
+        for wrong in ["", "ana", "0123456789abcde", "0123456789abcdef0", "0123456789ABCDEF"] {
+            assert_eq!(keys.holder(wrong), None, "{wrong}");
+        }
+        assert_eq!(Keys::none().holder(""), None);
+        assert!(Keys::parse(" , ").unwrap() == Keys::none());
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_used_stops_the_start_and_is_not_shown() {
+        for (text, why) in [
+            (ANA.to_string(), "entry 1 has no name"),
+            (format!("ana:{ANA},{BEN}"), "entry 2 has no name"),
+            (format!(":{ANA}"), "name of entry 1"),
+            (format!("a/b:{ANA}"), "name of entry 1"),
+            (format!("{}:{ANA}", "a".repeat(65)), "name of entry 1"),
+            ("ana:0123456789".to_string(), "key of ana is too short"),
+            ("ana:".to_string(), "key of ana is too short"),
+        ] {
+            let error = Keys::parse(&text).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            let shown = format!("{error}");
+            assert!(shown.contains(why), "{shown}");
+            assert!(!shown.contains("0123") && !shown.contains("fedc"), "{shown} shows a key");
+        }
+    }
+
+    #[test]
+    fn only_a_bearer_key_counts() {
+        use axum::http::{HeaderMap, Method, Uri, Version};
+        for (value, key) in [
+            ("Bearer secret", Some("secret")),
+            ("bearer secret", Some("secret")),
+            ("BEARER  secret ", Some("secret")),
+            ("Bearer ", Some("")),
+            ("Bearer", None),
+            ("Basic secret", None),
+            ("secret", None),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("Authorization", value).unwrap();
+            let request = Request::new(Method::Get, Uri::parse("/").unwrap(), Version::Http11, headers, Vec::new());
+            assert_eq!(bearer(&request), key, "{value:?}");
+        }
+    }
+}

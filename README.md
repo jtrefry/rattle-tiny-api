@@ -26,7 +26,7 @@ The API your AI wrote works. But is every route behind a key? Can a strange requ
 
 With Rattle Tiny API you do not have to go looking:
 
-- **Closed unless you open it.** Every route needs an API key, unless it says `public` right there in the table of routes.
+- **Closed unless you open it.** Every route needs an API key, unless it says `public` right there in the table of routes. Each key has a name, so your code knows who is calling.
 - **Proved never to panic.** One line, `#![never_panics]`, has the compiler prove that nothing in your API can panic, or refuse to build it. It is a proof, not a lint or a test.
 - **Docs that cannot drift.** Your types and comments *are* the OpenAPI 3.1 document, served at `/openapi.json`.
 
@@ -36,22 +36,33 @@ With Rattle Tiny API you do not have to go looking:
 #![dialect(Rust)]
 #![never_panics]
 
+use std::io;
+use std::path::Path as FilePath;
 use std::process::ExitCode;
+use std::sync::Arc;
+
 use json::{FromJson, Schema, ToJson};
+use store::{Folder, Store};
+use store_files::Files;
 use tiny_api::axum::{self, FromForm, HttpError, Json, Path, Query, State};
-use tiny_api::{routes, run, Api, Kit};
+use tiny_api::{routes, run, setting, Api, ApiKey, Config};
 
 #[derive(Clone)]
 struct App {
-    kit: Kit,
+    config: Arc<Config>,
+    store: Arc<Store<Files>>,
 }
 
 impl Api for App {
     const TITLE: &'static str = "Notes";
     const VERSION: &'static str = "1.0.0";
 
-    fn kit(&self) -> &Kit {
-        &self.kit
+    fn config(&self) -> &Config {
+        &self.config
+    }
+
+    fn ready(&self) -> io::Result<()> {
+        self.store.ready()
     }
 }
 
@@ -67,25 +78,38 @@ struct Page {
     after: Option<String>,
 }
 
-fn notes(State(app): State<App>, Query(page): Query<Page>) -> Result<Json<Vec<String>>, HttpError> {
-    app.kit.store.list("", &page.after.unwrap_or_default(), 100).map(Json)
+/// Everybody has a folder of their own.
+fn notes_of(who: &str) -> io::Result<Folder> {
+    Folder::root().folder("notes")?.folder(who)
 }
 
-fn note(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
-    app.kit.store.read(&id)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+fn notes(ApiKey(me): ApiKey, State(app): State<App>, Query(page): Query<Page>) -> Result<Json<Vec<(String, Note)>>, HttpError> {
+    Ok(Json(app.store.list(&notes_of(&me)?, &page.after.unwrap_or_default(), 100)?))
 }
 
-fn save(State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
-    app.kit.store.write(&id, &note)?;
+fn note(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
+    app.store.get(&notes_of(&me)?.key(&id)?)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+}
+
+fn save(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
+    let key = notes_of(&me)?.key(&id)?;
+    app.store.change(|change| change.put(&key, &note))?;
     Ok(Json(note))
 }
 
-fn delete(State(app): State<App>, Path(id): Path<String>) -> Result<&'static str, HttpError> {
-    if app.kit.store.delete(&id)? { Ok("deleted") } else { Err(HttpError::not_found("no such note")) }
+fn delete(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>) -> Result<&'static str, HttpError> {
+    let key = notes_of(&me)?.key(&id)?;
+    app.store.change(|change| {
+        if change.get::<Note>(&key)?.is_none() {
+            return Err(HttpError::not_found("no such note"));
+        }
+        change.remove(&key);
+        Ok("deleted")
+    })
 }
 
 routes! { App {
-    /// The ids of the notes, 100 at a time
+    /// My notes, 100 at a time
     GET "/notes" => notes,
     /// Read a note
     GET "/notes/{id}" => note,
@@ -95,14 +119,20 @@ routes! { App {
     DELETE "/notes/{id}" => delete,
 } }
 
+fn start() -> io::Result<()> {
+    let config = Arc::new(Config::from_env()?);
+    let files = Files::open(FilePath::new(&setting("DATA_DIR", "data")))?;
+    run(App { config, store: Arc::new(Store::new(files)) })
+}
+
 fn main() -> ExitCode {
-    axum::exit(Kit::from_env("notes").and_then(|kit| run(App { kit })))
+    axum::exit(start())
 }
 ```
 
-That is all of it, and CI builds it on every change. In about 70 lines you have:
+That is all of it, and CI builds it on every change. In about 100 lines you have:
 
-- listing, reading, writing, and deleting notes, in files or in PostgreSQL, by setting a variable
+- listing, reading, writing, and deleting notes, where nobody sees another's
 - API keys on every route, compared in constant time
 - requests checked against your types, with answers such as `$.text: expected a string`
 - `/health`, `/ready`, and a complete `/openapi.json`
@@ -114,16 +144,16 @@ Coding agents are good at features and bad at remembering, every single time, th
 
 | What is easy to forget | What happens here |
 |---|---|
-| Protecting a route | It needs a key already. Opening it takes the word `public` |
+| Protecting a route | **Does not build** unless its handler starts with its caller. Opening it takes the word `public` |
 | An index out of range, an overflow, an `unwrap` | **Does not build** under `#![never_panics]` |
 | A route that an earlier route hides | **Does not build** |
 | Checking the request body | Bad input gets `400` or `422`, naming the field, before your handler runs |
 | Updating the API docs | Made from the handlers' own types |
-| A crash halfway through a save | The old record or the new one, never half of one |
+| A crash halfway through a save | All of it is saved or none of it, however many records it has |
 | Limits on size, time, and connections | On from the start, and set by environment variables |
 | Hiding error details | Every error is `{"error":"..."}` with the words you chose |
 
-It is small enough for an agent to hold in its head: a table of routes, plain functions, and one `Kit` with your settings and your store. The names follow Rust's [axum](https://docs.rs/axum), so agents and people who know it feel at home.
+It is small enough for an agent to hold in its head: a table of routes, plain functions, and your own state. You add only what you use: the records above are in [rattle-store](https://github.com/jtrefry/rattle-store), which keeps them in files or in PostgreSQL, and an API without records does not carry it. The names follow Rust's [axum](https://docs.rs/axum), so agents and people who know it feel at home.
 
 ## Used by a real app
 
@@ -139,7 +169,7 @@ Rattle builds on x86-64 Linux. You need `git`, `curl`, and [Bazelisk](https://gi
 mkdir rattle-dev && cd rattle-dev
 git clone https://github.com/anthropics/rattle
 git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
-for name in base http json crypto gzip axum postgres tiny-api; do git clone https://github.com/jtrefry/rattle-$name; done
+for name in base http json crypto axum store store-files tiny-api; do git clone https://github.com/jtrefry/rattle-$name; done
 
 # A prebuilt compiler, so you need not bootstrap it
 mkdir -p rattle/rattle/build
@@ -151,17 +181,19 @@ chmod +x rattle/rattle/build/rattle
 Then run the program above:
 
 ```sh
-cd rattle-tiny-api && API_KEYS=secret bazel run //:notes
+cd rattle-tiny-api && bazel build //:notes
+export KEY=$(openssl rand -hex 32)
+API_KEYS=me:$KEY bazel-bin/notes
 ```
 
-And talk to it from another terminal:
+And talk to it from another terminal, with the same `KEY`:
 
 ```sh
-curl -X PUT localhost:8080/notes/1 -H 'Authorization: Bearer secret' \
+curl -X PUT localhost:8080/notes/1 -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' -d '{"text":"Hello"}'
-curl localhost:8080/notes/1 -H 'Authorization: Bearer secret'
-curl localhost:8080/notes/1       # refused: no key
-curl localhost:8080/openapi.json  # the docs
+curl localhost:8080/notes/1 -H "Authorization: Bearer $KEY"
+curl localhost:8080/openapi.json -H "Authorization: Bearer $KEY"  # the docs
+curl localhost:8080/notes/1  # refused: no key
 ```
 
 The first build also checks the proofs of the standard library and every library here, which takes 10 minutes or more. Later builds reuse them.
@@ -190,8 +222,8 @@ The API speaks HTTP. Something in front of it, such as Cloud Run or Caddy, speak
 
 - **Rattle is a research preview.** Anthropic says it is not maintained, not security audited, and should not be used in production. The same goes for this framework. Use it to learn, to prototype, and to see where this is going.
 - **What is proved:** memory safety, and that your code cannot panic. The rest is tested, not proved. Builds that skip the proofs (`proved = False`) promise neither.
-- **No TLS.** The server needs a proxy for HTTPS. It cannot call HTTPS addresses, or use TLS to PostgreSQL, so keep the database on the same machine or a private network. Database logins use SCRAM-SHA-256, and a server that asks for the password in the clear is refused.
-- **A key opens every route.** Which user may see which record is your API's rule to write.
+- **No TLS.** The server needs a proxy for HTTPS, and it cannot call HTTPS addresses.
+- **A key opens every route.** What its holder may see there is your API's rule to write. A folder for each, as above, is the simplest.
 - **Running out of memory** still ends the process, so run it under something that restarts it.
 - **The server needs x86-64 Linux.**
 
@@ -199,7 +231,7 @@ The API speaks HTTP. Something in front of it, such as Cloud Run or Caddy, speak
 
 This framework is built from small libraries, each with one job, so that an app carries only what it uses. [rattle-framework](https://github.com/jtrefry/rattle-framework) has the goals, [every library](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md) and how they fit together, and [what you can use today](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md). The showcase is [Rattle Trail](https://github.com/jtrefry/rattle-trail), a multiplayer 3D game: [play it now](https://rattletrail.com).
 
-[Goals and progress](docs/goals.md): 14 of 16 done. Next are listing and deleting records, and tagged releases. To work on the framework itself, start with [AGENTS.md](AGENTS.md) and [the architecture](docs/architecture/README.md).
+[Goals and progress](docs/goals.md): 15 of 16 done. Next are tagged releases. To work on the framework itself, start with [AGENTS.md](AGENTS.md) and [the architecture](docs/architecture/README.md).
 
 The snake at the top is Stardust, one of the rare ones to be found in [Rattle Trail](https://github.com/jtrefry/rattle-trail).
 

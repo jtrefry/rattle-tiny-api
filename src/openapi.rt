@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+
+//! The OpenAPI 3.1 document of a service, made from its handlers' types.
+
+use axum::json::Value;
+use axum::{Api, Operation, Parameter};
+
+fn object(fields: Vec<(&str, Value)>) -> Value {
+    Value::Object(fields.into_iter().map(|(name, value)| (name.to_string(), value)).collect())
+}
+
+fn text(value: &str) -> Value {
+    Value::String(value.to_string())
+}
+
+fn content(media: &str, schema: Value) -> Value {
+    object(vec![(media, object(vec![("schema", schema)]))])
+}
+
+const JSON: &str = "application/json";
+
+/// The schema of a form's fields.
+fn form(fields: &[Parameter]) -> Value {
+    let properties = fields
+        .iter()
+        .map(|field| {
+            let mut schema = field.schema.clone();
+            if let (Value::Object(parts), false) = (&mut schema, field.summary.is_empty()) {
+                parts.push(("description".to_string(), text(&field.summary)));
+            }
+            (field.name, schema)
+        })
+        .collect();
+    let required = fields.iter().filter(|field| field.required).map(|field| text(field.name)).collect();
+    object(vec![
+        ("type", text("object")),
+        ("properties", object(properties)),
+        ("required", Value::Array(required)),
+    ])
+}
+
+/// How a caller of this kind signs in, for the kinds that OpenAPI has.
+fn scheme(caller: &str) -> Option<Value> {
+    match caller {
+        "bearer" => Some(object(vec![("type", text("http")), ("scheme", text("bearer"))])),
+        // The name that `rattle-session` gives its cookie.
+        "cookie" => Some(object(vec![("type", text("apiKey")), ("in", text("cookie")), ("name", text("session"))])),
+        _ => None,
+    }
+}
+
+fn describe(operation: &Operation) -> Value {
+    let mut fields = vec![("operationId", text(&operation.id()))];
+    if !operation.summary.is_empty() {
+        fields.push(("summary", text(&operation.summary)));
+    }
+    let mut parameters: Vec<Value> = operation
+        .path_values()
+        .into_iter()
+        .map(|(name, schema)| {
+            object(vec![
+                ("name", text(name)),
+                ("in", text("path")),
+                ("required", Value::Bool(true)),
+                ("schema", schema),
+            ])
+        })
+        .collect();
+    for value in &operation.query {
+        let mut parameter = vec![
+            ("name", text(value.name)),
+            ("in", text("query")),
+            ("required", Value::Bool(value.required)),
+            ("schema", value.schema.clone()),
+        ];
+        if !value.summary.is_empty() {
+            parameter.push(("description", text(&value.summary)));
+        }
+        parameters.push(object(parameter));
+    }
+    if !parameters.is_empty() {
+        fields.push(("parameters", Value::Array(parameters)));
+    }
+    let body = match &operation.body {
+        Some(body) => Some(content(JSON, body.clone())),
+        None if operation.form.is_empty() => None,
+        None => Some(content("application/x-www-form-urlencoded", form(&operation.form))),
+    };
+    if let Some(body) = body {
+        fields.push(("requestBody", object(vec![("required", Value::Bool(true)), ("content", body)])));
+    }
+    let mut good = vec![("description", text("OK"))];
+    if let Some(answer) = &operation.answer {
+        good.push(("content", content(JSON, answer.clone())));
+    }
+    let error = object(vec![("$ref", text("#/components/responses/Error"))]);
+    let status = if operation.websocket { "101" } else { "200" };
+    fields.push(("responses", object(vec![(status, object(good)), ("default", error)])));
+    let who = operation.caller.filter(|name| !operation.public && scheme(name).is_some());
+    let need = who.map(|name| object(vec![(name, Value::Array(Vec::new()))]));
+    fields.push(("security", Value::Array(need.into_iter().collect())));
+    object(fields)
+}
+
+/// The OpenAPI 3.1 document of every route of `api`, which
+/// [`axum::api`](axum::api) makes from an app.
+pub fn openapi(api: &Api, title: &str, version: &str) -> Value {
+    let mut paths: Vec<(String, Value)> = Vec::new();
+    for operation in api.operations() {
+        let method = operation.method.to_ascii_lowercase();
+        let entry = (method, describe(operation));
+        match paths.iter_mut().find(|(path, _)| path == operation.path) {
+            Some((_, Value::Object(methods))) => methods.push(entry),
+            _ => paths.push((operation.path.to_string(), Value::Object(vec![entry]))),
+        }
+    }
+    let message = object(vec![
+        ("type", text("object")),
+        ("properties", object(vec![("error", object(vec![("type", text("string"))]))])),
+        ("required", Value::Array(vec![text("error")])),
+    ]);
+    let error = object(vec![("description", text("Refused, with the reason")), ("content", content(JSON, message))]);
+    let mut components = vec![
+        ("schemas", Value::Object(api.types().to_map())),
+        ("responses", object(vec![("Error", error)])),
+    ];
+    let mut document = vec![
+        ("openapi", text("3.1.0")),
+        ("info", object(vec![("title", text(title)), ("version", text(version))])),
+        ("paths", Value::Object(paths)),
+    ];
+    let schemes = ["bearer", "cookie"]
+        .into_iter()
+        .filter(|name| api.operations().iter().any(|operation| !operation.public && operation.caller == Some(*name)))
+        .filter_map(|name| Some((name, scheme(name)?)))
+        .collect::<Vec<_>>();
+    if !schemes.is_empty() {
+        components.push(("securitySchemes", object(schemes)));
+    }
+    document.push(("components", object(components)));
+    object(document)
+}

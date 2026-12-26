@@ -11,20 +11,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: tiny
-          POSTGRES_PASSWORD: tiny
-          POSTGRES_DB: tiny
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U tiny -d tiny"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - name: Check out the app
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -70,15 +56,8 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-axum
-          ref: 8c8c67cda1a1712fb0697208a31a03f4dcbc4dc9
+          ref: ca080c859f04a71f8679300d6105689c12cc0111
           path: rattle-axum
-
-      - name: Check out rattle-gzip
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          repository: jtrefry/rattle-gzip
-          ref: 4932b3b5f3857f603cbc8f6ad4809539464e4f52
-          path: rattle-gzip
 
       - name: Check out rattle-crypto
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -87,12 +66,19 @@ jobs:
           ref: d86ce146ec45eccf44c1b2dfda6bb67a035d1a3f
           path: rattle-crypto
 
-      - name: Check out rattle-postgres
+      - name: Check out rattle-store
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: jtrefry/rattle-postgres
-          ref: 90492b87034bca41b31cbade01cf482bbb0ceb57
-          path: rattle-postgres
+          repository: jtrefry/rattle-store
+          ref: 253619bb57485e3869f47211319938ee18ade7b2
+          path: rattle-store
+
+      - name: Check out rattle-store-files
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-store-files
+          ref: eea628b44651569bad48ab6dbe777ffdee7573e0
+          path: rattle-store-files
 
       - name: Install Bazelisk
         env:
@@ -124,8 +110,8 @@ jobs:
           mv rattle-json "$HOME/layout/rattle-json"
           mv rattle-axum "$HOME/layout/rattle-axum"
           mv rattle-crypto "$HOME/layout/rattle-crypto"
-          mv rattle-gzip "$HOME/layout/rattle-gzip"
-          mv rattle-postgres "$HOME/layout/rattle-postgres"
+          mv rattle-store "$HOME/layout/rattle-store"
+          mv rattle-store-files "$HOME/layout/rattle-store-files"
           # The app checkout is the workspace. Point MODULE paths at the layout.
           python3 - <<'PY'
           from pathlib import Path
@@ -137,8 +123,8 @@ jobs:
           text = text.replace("../rattle-json", str(Path.home() / "layout/rattle-json"))
           text = text.replace("../rattle-axum", str(Path.home() / "layout/rattle-axum"))
           text = text.replace("../rattle-crypto", str(Path.home() / "layout/rattle-crypto"))
-          text = text.replace("../rattle-gzip", str(Path.home() / "layout/rattle-gzip"))
-          text = text.replace("../rattle-postgres", str(Path.home() / "layout/rattle-postgres"))
+          # This moves ../rattle-store-files too.
+          text = text.replace("../rattle-store", str(Path.home() / "layout/rattle-store"))
           p.write_text(text)
           PY
 

@@ -5,7 +5,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test
 DEPS = [
     "@rattle//library/std",
     "@rattle_axum//:axum",
-    "@rattle_postgres//:postgres",
+    "@rattle_crypto//:crypto",
 ]
 
 rattle_library(
@@ -15,9 +15,7 @@ rattle_library(
     unproved_tests = [
         "tests",
         "config-tests",
-        "file_store-tests",
-        "postgres_store-tests",
-        "store-tests",
+        "keys-tests",
     ],
     deps = DEPS,
 )
@@ -47,5 +45,7 @@ rattle_binary(
     deps = DEPS + [
         ":tiny_api",
         "@rattle_json//:json",
+        "@rattle_store//:store",
+        "@rattle_store_files//:store_files",
     ],
 )

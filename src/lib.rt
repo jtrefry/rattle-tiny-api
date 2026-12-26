@@ -2,76 +2,66 @@
 
 //! Rattle Tiny API: a small framework for HTTP APIs in Rattle.
 //!
-//! An API holds a [`Kit`], lists its handlers in [`routes!`], and calls
-//! [`run`]:
+//! An API says what it is called and where its settings are, lists its
+//! handlers in [`routes!`], and calls [`run`]:
 //!
 //! ```rust
 //! #[derive(Clone)]
-//! struct App { kit: Kit }
+//! struct App { config: Arc<Config> }
 //!
 //! impl Api for App {
-//!     const TITLE: &'static str = "Notes";
+//!     const TITLE: &'static str = "Greetings";
 //!     const VERSION: &'static str = "1.0.0";
 //!
-//!     fn kit(&self) -> &Kit {
-//!         &self.kit
+//!     fn config(&self) -> &Config {
+//!         &self.config
 //!     }
 //! }
 //!
+//! fn greet(ApiKey(me): ApiKey) -> Json<String> {
+//!     Json(format!("hello {me}"))
+//! }
+//!
 //! routes! { App {
-//!     /// Read a note
-//!     GET "/notes/{id}" => note,
+//!     /// Say hello
+//!     GET "/hello" => greet,
 //! } }
 //!
 //! fn main() -> ExitCode {
-//!     axum::exit(Kit::from_env("notes").and_then(|kit| run(App { kit })))
+//!     axum::exit(Config::from_env().and_then(|config| run(App { config: Arc::new(config) })))
 //! }
 //! ```
 //!
-//! Every route needs one of the `API_KEYS` unless it says `public`. The
-//! framework supplies settings from the environment, health and readiness, an
-//! OpenAPI document made from the handlers' types, JSON errors, size limits
-//! and timeouts, request IDs and logs, a [`Store`] in files or PostgreSQL,
-//! and a clean stop on `SIGINT` and `SIGTERM`.
+//! A route whose handler does not start with its caller, such as [`ApiKey`],
+//! does not build, unless it says `public`. The framework supplies settings
+//! from the environment, health and readiness, an OpenAPI document made from
+//! the handlers' types, JSON errors, size limits and timeouts, request IDs and
+//! logs, and a clean stop on `SIGINT` and `SIGTERM`. Records are in
+//! `rattle-store`, for the APIs that keep some.
 //!
 //! The whole library is proved not to panic.
 
 #![dialect(Rust)]
 #![never_panics]
 
-pub mod config;
-mod file_store;
-mod kit;
-mod postgres_store;
+mod config;
+mod keys;
+mod openapi;
 mod routes;
-mod store;
 
 pub use axum;
-pub use config::Config;
-pub use kit::Kit;
-pub use postgres;
-pub use routes::{document, guard, health, ready, Api};
-pub use store::{valid_key, Store};
+pub use config::{setting, Config};
+pub use keys::{caller, ApiKey, HasKeys, Keys, MIN_KEY_BYTES};
+pub use openapi::openapi;
+pub use routes::{document, guard, health, own_document, ready, Api};
 
-use std::net::SocketAddr;
-
-use axum::http::Limits;
-use axum::{ServeConfig, Service};
-
-/// Serve settings from `config`.
-pub fn serve_config(config: &Config) -> ServeConfig {
-    let mut serve = ServeConfig::new();
-    serve.limits = Limits::with_caps(config.max_header_bytes, config.max_body_bytes);
-    serve.timeout = config.timeout;
-    serve.max_connections = config.max_connections;
-    serve
-}
+use axum::Service;
 
 /// Listen on `BIND_ADDRESS` and `PORT`, serve `app`, and return after `SIGINT`
 /// or `SIGTERM` once open requests finish or time out.
 pub fn run<A: Api + Service>(app: A) -> std::io::Result<()> {
-    let config = app.kit().config.clone();
-    axum::run(app, SocketAddr::new(config.bind_address, config.port), serve_config(&config))
+    let (address, serve) = (app.config().address(), app.config().serve());
+    axum::run(app, address, serve)
 }
 
 #[cfg(test)]

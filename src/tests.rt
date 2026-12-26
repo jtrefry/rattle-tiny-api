@@ -1,24 +1,36 @@
 // SPDX-License-Identifier: MIT
 
-//! A whole API, in memory.
+//! A whole API, with no network.
 
-use axum::http::{HeaderMap, Method, Request, Uri, Version};
-use axum::json::{self, FromJson, Schema, ToJson};
-use axum::{call, HttpError, Json, Path, State};
+use std::io;
+use std::sync::Arc;
 
-use crate::{routes, serve_config, Api, Config, Kit};
+use axum::http::{HeaderMap, Method, Request, Response, Uri, Version};
+use axum::json::{self, FromJson, Schema, Types, ToJson};
+use axum::{call, Call, Caller, Dict, Form, FromForm, FromRequest, HttpError, Json, Mutex, Operation, Path, Query, State};
+
+use crate::{routes, Api, ApiKey, Config, Keys};
+
+const ANA: &str = "key-of-ana-123456";
+const BEN: &str = "key-of-ben-123456";
 
 #[derive(Clone)]
 struct App {
-    kit: Kit,
+    config: Arc<Config>,
+    notes: Arc<Mutex<Dict<String, String>>>,
+    broken: bool,
 }
 
 impl Api for App {
     const TITLE: &'static str = "Notes";
     const VERSION: &'static str = "1.2.3";
 
-    fn kit(&self) -> &Kit {
-        &self.kit
+    fn config(&self) -> &Config {
+        &self.config
+    }
+
+    fn ready(&self) -> io::Result<()> {
+        if self.broken { Err(io::Error::new(io::ErrorKind::Other, "the disk of 10.0.0.7 is full")) } else { Ok(()) }
     }
 }
 
@@ -28,80 +40,176 @@ struct Note {
     text: String,
 }
 
-fn note(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
-    app.kit.store.read(&id)?.map(Json).ok_or_else(|| HttpError::not_found("no such note"))
+#[derive(FromForm)]
+struct Search {
+    /// Words to look for.
+    q: String,
+    page: Option<u32>,
 }
 
-fn save(State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Result<Json<Note>, HttpError> {
-    app.kit.store.write(&id, &note)?;
-    Ok(Json(note))
+/// Somebody with a cookie, in an API that a page uses too.
+struct Visitor;
+
+impl Caller for Visitor {}
+
+impl<S> FromRequest<S> for Visitor {
+    fn from_request(call: &mut Call, _state: &S) -> Result<Visitor, Response> {
+        match call.headers().get("cookie") {
+            Some("session=1") => Ok(Visitor),
+            _ => Err(HttpError::unauthorized("sign in").into()),
+        }
+    }
+
+    fn describe(operation: &mut Operation, _types: &mut Types) {
+        operation.caller = Some("cookie");
+    }
 }
 
-routes! { App {
+fn note(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>) -> Result<Json<Note>, HttpError> {
+    let text = app.notes.lock().get(&format!("{me}/{id}")).cloned();
+    text.map(|text| Json(Note { text })).ok_or_else(|| HttpError::not_found("no such note"))
+}
+
+fn save(ApiKey(me): ApiKey, State(app): State<App>, Path(id): Path<String>, Json(note): Json<Note>) -> Json<Note> {
+    app.notes.lock().insert(format!("{me}/{id}"), note.text.clone());
+    Json(note)
+}
+
+fn search(_: ApiKey, Query(search): Query<Search>) -> String {
+    format!("{} {}", search.q, search.page.unwrap_or(1))
+}
+
+fn subscribe(_: Visitor, Form(search): Form<Search>) -> String {
+    search.q
+}
+
+fn closed(_app: &App, call: &mut Call) -> Option<Response> {
+    if call.headers().get("x-closed").is_some() { Some(HttpError::unavailable("closed").into()) } else { None }
+}
+
+routes! { App, [closed] {
     /// Read a note
     GET "/notes/{id}" => note,
     /// Write a note
     PUT "/notes/{id}" => save,
+    GET "/search" => search,
+    POST "/subscribe" => subscribe,
+    GET "/docs.json" public => crate::document::<App>,
 } }
 
-fn ask(app: &App, method: Method, path: &str, key: Option<&str>, body: &str) -> (u16, String) {
-    let mut headers = HeaderMap::new();
-    headers.append("Content-Type", "application/json").unwrap();
-    if let Some(key) = key {
-        headers.append("Authorization", format!("Bearer {key}")).unwrap();
+fn app() -> App {
+    let mut config = Config::new();
+    config.keys = Keys::parse(&format!("ana:{ANA},ben:{BEN}")).unwrap();
+    App { config: Arc::new(config), notes: Arc::new(Mutex::new(Dict::new())), broken: false }
+}
+
+fn ask(app: &App, method: Method, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String) {
+    let mut all = HeaderMap::new();
+    all.append("Content-Type", "application/json").unwrap();
+    for (name, value) in headers {
+        all.append(*name, *value).unwrap();
     }
-    let request = Request::new(method, Uri::parse(path).unwrap(), Version::Http11, headers, body.as_bytes().to_vec());
+    let request = Request::new(method, Uri::parse(path).unwrap(), Version::Http11, all, body.as_bytes().to_vec());
     let response = call(app, &request);
     assert_eq!(response.headers().get("x-content-type-options"), Some("nosniff"));
+    assert_eq!(response.headers().get("cache-control"), Some("no-store"));
     (response.status().as_u16(), String::from_utf8(response.body().to_vec()).unwrap())
 }
 
-fn app() -> App {
-    App { kit: Kit::test("test-key") }
+fn with_key(app: &App, key: &str, method: Method, path: &str, body: &str) -> (u16, String) {
+    ask(app, method, path, &[("Authorization", &format!("Bearer {key}"))], body)
 }
 
 #[test]
-fn a_note_is_kept_and_read() {
-    let (app, key) = (app(), Some("test-key"));
-    let note = r#"{"text":"hi"}"#;
-    assert_eq!(ask(&app, Method::Get, "/notes/1", key, ""), (404, r#"{"error":"no such note"}"#.to_string()));
-    assert_eq!(ask(&app, Method::Put, "/notes/1", key, note), (200, note.to_string()));
-    assert_eq!(ask(&app, Method::Get, "/notes/1", key, ""), (200, note.to_string()));
-    assert_eq!(ask(&app, Method::Put, "/notes/1", key, "{}").0, 422);
-}
-
-#[test]
-fn only_the_three_public_routes_answer_without_a_key() {
+fn everybody_has_their_own_notes() {
     let app = app();
-    for path in ["/health", "/ready", "/openapi.json"] {
-        assert_eq!(ask(&app, Method::Get, path, None, "").0, 200, "{path}");
-    }
-    for key in [None, Some("wrong"), Some("")] {
-        for path in ["/notes/1", "//notes/1", "/missing"] {
-            assert_eq!(ask(&app, Method::Get, path, key, "").0, 401, "{path}");
+    let note = r#"{"text":"hi"}"#;
+    assert_eq!(with_key(&app, ANA, Method::Get, "/notes/1", ""), (404, r#"{"error":"no such note"}"#.to_string()));
+    assert_eq!(with_key(&app, ANA, Method::Put, "/notes/1", note), (200, note.to_string()));
+    assert_eq!(with_key(&app, ANA, Method::Get, "/notes/1", ""), (200, note.to_string()));
+    assert_eq!(with_key(&app, BEN, Method::Get, "/notes/1", "").0, 404);
+    assert_eq!(with_key(&app, ANA, Method::Put, "/notes/1", "{}").0, 422);
+}
+
+/// Every answer to a stranger is the same, whether there is such a route, such
+/// a method, or neither.
+#[test]
+fn a_stranger_learns_nothing() {
+    let app = app();
+    let refused = (401, r#"{"error":"unauthorized"}"#.to_string());
+    for (method, path) in [
+        (Method::Get, "/notes/1"),
+        (Method::Get, "//notes/1"),
+        (Method::Put, "/notes/1"),
+        (Method::Delete, "/notes/1"),
+        (Method::Get, "/missing"),
+        (Method::Post, "/health"),
+        (Method::Get, "/openapi.json"),
+    ] {
+        assert_eq!(ask(&app, method.clone(), path, &[], "nonsense"), refused, "{path}");
+        for wrong in ["Bearer wrong", "Bearer ", "Bearer", "Basic YTpi", ANA, "ana", "Bearer ana"] {
+            assert_eq!(ask(&app, method.clone(), path, &[("Authorization", wrong)], ""), refused, "{path} with {wrong}");
         }
     }
-    let mut closed = Config::new();
-    closed.api_keys = Vec::new();
-    let mut kit = Kit::test("");
-    kit.config = std::sync::Arc::new(closed);
-    assert_eq!(ask(&App { kit }, Method::Get, "/notes/1", Some(""), "").0, 401);
+    let mut nobody = app.clone();
+    nobody.config = Arc::new(Config::new());
+    assert_eq!(with_key(&nobody, "", Method::Get, "/notes/1", ""), refused);
+    // With a key, the usual answers.
+    assert_eq!(with_key(&app, ANA, Method::Get, "/missing", "").0, 404);
+    assert_eq!(with_key(&app, ANA, Method::Delete, "/notes/1", "").0, 405);
+    assert_eq!(with_key(&app, ANA, Method::Get, "/openapi.json", "").0, 200);
 }
 
 #[test]
-fn the_document_lists_every_route() {
-    let (_, document) = ask(&app(), Method::Get, "/openapi.json", None, "");
+fn health_and_readiness_need_no_key_and_show_no_details() {
+    let mut app = app();
+    assert_eq!(ask(&app, Method::Get, "/health", &[], ""), (200, "ok".to_string()));
+    assert_eq!(ask(&app, Method::Get, "/ready", &[], ""), (200, "ok".to_string()));
+    app.broken = true;
+    assert_eq!(ask(&app, Method::Get, "/health", &[], "").0, 200);
+    assert_eq!(ask(&app, Method::Get, "/ready", &[], ""), (503, r#"{"error":"not ready"}"#.to_string()));
+}
+
+#[test]
+fn an_apis_own_checks_run_and_other_sites_are_refused() {
+    let app = app();
+    assert_eq!(ask(&app, Method::Get, "/health", &[("X-Closed", "1")], "").0, 503);
+    let form = ("Content-Type", "application/x-www-form-urlencoded");
+    let send = |headers: &[(&str, &str)]| {
+        let mut all = HeaderMap::new();
+        for (name, value) in [&[form, ("Cookie", "session=1")][..], headers].concat() {
+            all.append(name, value).unwrap();
+        }
+        let uri = Uri::parse("/subscribe").unwrap();
+        call(&app, &Request::new(Method::Post, uri, Version::Http11, all, b"q=news".to_vec())).status().as_u16()
+    };
+    assert_eq!(send(&[]), 200);
+    assert_eq!(send(&[("Sec-Fetch-Site", "same-origin")]), 200);
+    assert_eq!(send(&[("Sec-Fetch-Site", "cross-site")]), 403);
+    assert_eq!(send(&[("Host", "api.test"), ("Origin", "https://evil.test")]), 403);
+}
+
+#[test]
+fn the_document_says_what_each_route_takes_and_who_may_call_it() {
+    let app = app();
+    let (_, document) = with_key(&app, ANA, Method::Get, "/openapi.json", "");
+    assert_eq!(ask(&app, Method::Get, "/docs.json", &[], ""), (200, document.clone()));
     assert!(json::from_str(&document).is_ok());
-    for part in ["\"/health\"", "\"/ready\"", "\"/openapi.json\"", "\"/notes/{id}\"", "Write a note", "Plain text.", "\"bearer", "Notes", "1.2.3"] {
+    for part in [
+        r##""requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Note"}}}}"##,
+        r##""200":{"description":"OK","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Note"}}}}"##,
+        r#""title":"Notes","version":"1.2.3""#,
+        r#""summary":"Write a note""#,
+        r#""description":"Plain text.""#,
+        r#""name":"id","in":"path","required":true,"schema":{"type":"string"}"#,
+        r#""name":"q","in":"query","required":true,"schema":{"type":"string"},"description":"Words to look for.""#,
+        r#""name":"page","in":"query","required":false,"schema":{"type":"integer"}"#,
+        r#"{"application/x-www-form-urlencoded":{"schema":{"type":"object","properties":{"q":{"type":"string","description":"Words to look for."},"page":{"type":"integer"}},"required":["q"]}}}"#,
+        r#""securitySchemes":{"bearer":{"type":"http","scheme":"bearer"},"cookie":{"type":"apiKey","in":"cookie","name":"session"}}"#,
+    ] {
         assert!(document.contains(part), "{part} is not in {document}");
     }
-}
-
-#[test]
-fn serve_config_copies_limits_and_connection_cap() {
-    let mut config = Config::new();
-    config.max_connections = 7;
-    let serve = serve_config(&config);
-    assert_eq!(serve.max_connections, 7);
-    assert_eq!(serve.timeout, config.timeout);
+    let count = |part: &str| document.matches(part).count();
+    // Notes twice, the search and the document itself; the form; and three that are public.
+    assert_eq!((count(r#""security":[{"bearer":[]}]"#), count(r#""security":[{"cookie":[]}]"#), count(r#""security":[]"#)), (4, 1, 3));
 }

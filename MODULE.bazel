@@ -32,20 +32,21 @@ local_path_override(
     path = "../rattle-crypto",
 )
 
-bazel_dep(name = "rattle_postgres")
-local_path_override(
-    module_name = "rattle_postgres",
-    path = "../rattle-postgres",
-)
-
-bazel_dep(name = "rattle_gzip")
-local_path_override(
-    module_name = "rattle_gzip",
-    path = "../rattle-gzip",
-)
-
 bazel_dep(name = "rattle_base")
 local_path_override(
     module_name = "rattle_base",
     path = "../rattle-base",
+)
+
+# Only the example uses these, so an API without them need not have them.
+bazel_dep(name = "rattle_store", dev_dependency = True)
+local_path_override(
+    module_name = "rattle_store",
+    path = "../rattle-store",
+)
+
+bazel_dep(name = "rattle_store_files", dev_dependency = True)
+local_path_override(
+    module_name = "rattle_store_files",
+    path = "../rattle-store-files",
 )
