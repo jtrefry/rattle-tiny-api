@@ -12,48 +12,18 @@ Diagrams use Mermaid. Leave the theme unset. Use `fill:none`, stroke only, and n
 flowchart TB
     client[Client]
     cloudRun[Cloud Run]
-    app[Your API]
-    tiny[rattle-tiny-api]
-    axum[rattle-axum]
-    http[rattle-http]
-    json[rattle-json]
-    postgres[rattle-postgres]
+    app[Your API, on rattle-tiny-api]
     db[PostgreSQL]
-    client --> cloudRun --> app --> tiny
-    tiny --> axum
-    tiny --> json
-    tiny --> postgres
-    axum --> http
-    postgres --> db
+    client --> cloudRun --> app --> db
     classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,tiny,axum,http,json,postgres,db box
+    class client,cloudRun,app,db box
 ```
 
-The framework uses `rattle-http`, `rattle-json`, `rattle-axum`, `rattle-postgres`, `rattle-gzip`, which compresses WebSocket messages, and `rattle-crypto`, which holds SHA-256, HMAC, PBKDF2, and constant-time comparison. An API's records are in files unless `PGHOST` is set.
+An API's records are in files unless `PGHOST` is set.
 
 ## Libraries
 
-```mermaid
-flowchart TB
-    app[rattle-tiny-api]
-    axum[rattle-axum]
-    http[rattle-http]
-    json[rattle-json]
-    postgres[rattle-postgres]
-    crypto[rattle-crypto]
-    gzip[rattle-gzip]
-    app --> axum
-    app --> json
-    app --> postgres
-    axum --> http
-    axum --> crypto
-    axum --> gzip
-    postgres --> crypto
-    classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class app,axum,http,json,postgres,crypto,gzip box
-```
-
-Each library is its own repository. The framework depends on them. Libraries depend downward.
+The framework is built on small libraries, each in a repository of its own. [The map](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md) shows all of them and how they fit together.
 
 ## Request path
 

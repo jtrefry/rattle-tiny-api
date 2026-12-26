@@ -1,4 +1,3 @@
-# Copyright 2026 James Trefry
 # SPDX-License-Identifier: MIT
 
 # Cloud Run image for an API built on this framework. Build the API's x86-64

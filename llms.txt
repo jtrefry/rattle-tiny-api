@@ -21,6 +21,7 @@ Use Rattle Tiny API for JSON APIs. For pages, sign-in, and browser apps, use Rat
 
 ## Docs
 
+- [What the whole family can do](https://raw.githubusercontent.com/jtrefry/rattle-framework/main/docs/features.md): look here before you write something yourself
 - [README](https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/README.md): a whole API, setup, and limits
 - [Reference](https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/docs/reference.md): the parts, settings, and Cloud Run
 - [Coding patterns](https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/docs/architecture/patterns.md)

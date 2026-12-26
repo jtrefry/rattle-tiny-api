@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Copyright 2026 James Trefry
 # SPDX-License-Identifier: MIT
 """Keep a repo's pinned rattle-* libraries together.
 
