@@ -182,29 +182,7 @@ route you mark `public`, and why. Test it with curl.
 
 ## How it fits together
 
-```mermaid
-flowchart TB
-    client[Client]
-    cloudRun[Cloud Run]
-    app[Your API]
-    tiny[rattle-tiny-api]
-    axum[rattle-axum]
-    http[rattle-http]
-    json[rattle-json]
-    postgres[rattle-postgres]
-    crypto[rattle-crypto]
-    gzip[rattle-gzip]
-    client --> cloudRun --> app --> tiny
-    tiny --> axum
-    tiny --> json
-    tiny --> postgres
-    axum --> http
-    axum --> crypto
-    axum --> gzip
-    postgres --> crypto
-    classDef box fill:none,stroke:#64748b,stroke-width:1.5px
-    class client,cloudRun,app,tiny,axum,http,json,postgres,crypto,gzip box
-```
+Your API is built on this framework, and the framework on small libraries: [see the map](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md).
 
 The API speaks HTTP. Something in front of it, such as Cloud Run or Caddy, speaks HTTPS. A `Dockerfile` for [Cloud Run](docs/reference.md#cloud-run) is here.
 
@@ -219,15 +197,9 @@ The API speaks HTTP. Something in front of it, such as Cloud Run or Caddy, speak
 
 ## The family
 
-| Repo | What it is |
-|---|---|
-| [rattle-web](https://github.com/jtrefry/rattle-web) | Websites and web apps: pages, sign-in, sessions, assets |
-| [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) | JSON APIs: keys, a store, OpenAPI |
-| [rattle-axum](https://github.com/jtrefry/rattle-axum) | The routes, extractors, WebSockets, and server under both |
-| [rattle-http](https://github.com/jtrefry/rattle-http), [rattle-json](https://github.com/jtrefry/rattle-json), [rattle-crypto](https://github.com/jtrefry/rattle-crypto), [rattle-postgres](https://github.com/jtrefry/rattle-postgres), [rattle-gzip](https://github.com/jtrefry/rattle-gzip) | The parts, each usable alone |
-| [rattle-trail](https://github.com/jtrefry/rattle-trail) | The showcase: a multiplayer 3D game. [Play it now](https://rattletrail.com) |
+This framework is built from small libraries, each with one job, so that an app carries only what it uses. [rattle-framework](https://github.com/jtrefry/rattle-framework) has the goals, [every library](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md) and how they fit together, and [what you can use today](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md). The showcase is [Rattle Trail](https://github.com/jtrefry/rattle-trail), a multiplayer 3D game: [play it now](https://rattletrail.com).
 
-[Goals and progress](docs/goals.md): 14 of 16 done. Next are listing and deleting records, and tagged releases. To work on the framework itself, start with [AGENTS.md](AGENTS.md), [the architecture](docs/architecture/README.md), and [the library plan](docs/plans/libraries.md).
+[Goals and progress](docs/goals.md): 14 of 16 done. Next are listing and deleting records, and tagged releases. To work on the framework itself, start with [AGENTS.md](AGENTS.md) and [the architecture](docs/architecture/README.md).
 
 The snake at the top is Stardust, one of the rare ones to be found in [Rattle Trail](https://github.com/jtrefry/rattle-trail).
 

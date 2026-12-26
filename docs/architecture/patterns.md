@@ -58,7 +58,7 @@ Every public function and every route gets a test. A change is done when `bazel 
 
 ## Style
 
-Use the Rust dialect. Use Bazel. Put MIT headers on source files: copyright 2026 James Trefry.
+Use the Rust dialect. Use Bazel. Start each source file with `SPDX-License-Identifier: MIT`. Put no copyright notice of our own on anything, and keep every notice of an outside project.
 
 Keep libraries minimal. Leave names and layout ready to grow toward the matching Axum crates.
 

@@ -19,12 +19,11 @@
 - [x] 15. Document how to build a new API on the framework
 - [ ] 16. Tag a release that API repos can pin
 
+The goals that all the repos share are in [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/goals.md). This page is the progress of this one.
+
 Standing rules for every change:
 
 - Follow Axum's interface where the two do the same thing.
-- Keep dependencies minimal. Use Rattle and its standard library.
-- Favor efficiency and speed in the server, the handlers, and the build.
-- Make the code easy for an AI to extend.
 - Keep everything generic. App-specific routes, records, and rules belong in the app's repo.
 - Use clean, documented software patterns.
 

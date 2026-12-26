@@ -1,4 +1,3 @@
-// Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
 //! Rattle Tiny API: a small framework for HTTP APIs in Rattle.
